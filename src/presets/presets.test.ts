@@ -1,9 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { FIRST_LIGHT, parsePreset } from "../visual/preset";
-import { parameters, setParameter } from "../visual/modulation";
+import { defaultLink, parameters, setParameter } from "../visual/modulation";
 import { decodePreset, encodePreset } from "./share";
 import { blendPresets, nextIndex } from "./blend";
-import { STARTERS, vary } from "./starters";
+import { compose, STARTERS, vary } from "./starters";
+import { PROCEDURAL_TYPES, newProceduralLayer } from "../visual/preset";
 import { SHADER_LOOKS } from "../visual/shaderSources";
 
 describe("preset migration and sharing", () => {
@@ -84,6 +85,43 @@ describe("preset changes", () => {
     for (const target of preset.locks) expect(parameters(varied).find(p => p.target === target)?.value).toBe(parameters(preset).find(p => p.target === target)?.value);
     expect(varied.colour.saturation).not.toBe(preset.colour.saturation);
     expect(parsePreset(varied)).toEqual(varied);
+  });
+  it("ships more than thirty structurally distinct starter compositions", () => {
+    expect(STARTERS.length).toBeGreaterThanOrEqual(38);
+    const authored = STARTERS.slice(8);
+    expect(new Set(authored.map(p => p.layers.map(l => l.type).join("/"))).size).toBeGreaterThanOrEqual(30);
+    expect(new Set(authored.flatMap(p => p.layers.map(l => l.type)))).toEqual(new Set(PROCEDURAL_TYPES));
+    expect(new Set(STARTERS.map(p => p.name)).size).toBe(STARTERS.length);
+    for (const p of STARTERS) expect(parsePreset(p)).toEqual(p);
+  });
+  it("composes varied scenes while retaining locked layers and global values", () => {
+    const base = structuredClone(FIRST_LIGHT); base.locks = ["colour.hue", "layers.orb.params.detail"];
+    const locked = parameters(base).find(p => p.target === "layers.orb.params.detail")!;
+    base.modulation = [{ ...defaultLink(locked), source: "bass", amount: .2 }];
+    const results = [];
+    for (let seed = 1; seed <= 20; seed++) {
+      let n = Math.imul(seed, 2654435761) >>> 0; const random = () => { n = (Math.imul(n, 1664525) + 1013904223) >>> 0; return n / 4294967296; };
+      const next = compose(base, random); results.push(next.layers.map(layer => layer.type).join("/"));
+      expect(next.layers.find(layer => layer.id === "orb")).toEqual(base.layers[0]);
+      expect(next.modulation).toEqual(base.modulation);
+      expect(next.colour.hue).toBe(base.colour.hue); expect(next.alwaysLimit).toBe(true);
+      expect(next.layers.length).toBeLessThanOrEqual(12); expect(parsePreset(next)).toEqual(next);
+    }
+    expect(new Set(results).size).toBeGreaterThan(8);
+  });
+  it("keeps all locked layers when no composition slots remain", () => {
+    const scene = structuredClone(FIRST_LIGHT);
+    scene.layers = PROCEDURAL_TYPES.map((type, i) => newProceduralLayer(type, `layer-${i}`));
+    scene.locks = scene.layers.map(layer => `layers.${layer.id}.params.count`);
+    const composed = compose(parsePreset(scene), () => .5);
+    expect(composed.layers).toEqual(scene.layers); expect(composed.locks).toEqual(scene.locks);
+  });
+  it("bounds a crossfade when both scenes have twelve different layers", () => {
+    const from = parsePreset({ ...FIRST_LIGHT, layers: PROCEDURAL_TYPES.map((type, i) => newProceduralLayer(type, `from-${i}`)) });
+    const to = parsePreset({ ...FIRST_LIGHT, layers: PROCEDURAL_TYPES.map((type, i) => newProceduralLayer(type, `to-${i}`)) });
+    const frame = blendPresets(from, to, .5);
+    expect(frame.preset.layers.length).toBeLessThanOrEqual(12);
+    expect(() => parsePreset(frame.preset)).not.toThrow();
   });
   it("never repeats the current random playlist entry", () => {
     for (let current = 0; current < 8; current++) for (const value of [0, .5, .999]) expect(nextIndex(current, 8, true, () => value)).not.toBe(current);
