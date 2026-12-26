@@ -22,12 +22,12 @@ export function useOutputs(source: RefObject<SignalSource>) {
   }, []);
   const start = useCallback(() => {
     if (recorder.current) return;
-    let canvasStream: MediaStream | null = null, audio: { stream: MediaStream; release: () => void } | null = null;
+    let canvasStream: MediaStream | null = null, audio: { stream: MediaStream; release: () => void } | null = null, fileAudioUnavailable = false;
     try {
       const canvas = stageCanvas();
       if (!canvas.captureStream || typeof MediaRecorder === "undefined") throw new Error("Canvas recording is unavailable in this browser.");
       canvasStream = canvas.captureStream(30);
-      if (source.current instanceof FileSource) audio = source.current.recordingAudio();
+      if (source.current instanceof FileSource) { try { audio = source.current.recordingAudio(); } catch { fileAudioUnavailable = true; } }
       const tracks = [...canvasStream.getVideoTracks(), ...(audio?.stream.getAudioTracks() ?? [])];
       const stream = new MediaStream(tracks);
       const formats = ["video/webm;codecs=vp9,opus", "video/webm;codecs=vp8,opus", "video/webm", "video/mp4"];
@@ -45,7 +45,7 @@ export function useOutputs(source: RefObject<SignalSource>) {
         if (blob.size) { download(blob, type.includes("mp4") ? "reverie.mp4" : "reverie.webm"); setStatus(reachedLimit ? "Recording saved at the clip limit." : "Recording saved."); }
         else setStatus("Recording was empty.");
       };
-      next.start(1000); recorder.current = next; setRecording(true); setStatus(audio ? "Recording visuals and selected file audio." : "Recording visuals; no file audio is selected.");
+      next.start(1000); recorder.current = next; setRecording(true); setStatus(audio ? "Recording visuals and selected file audio." : fileAudioUnavailable ? "Recording visuals only; this browser cannot capture file audio." : "Recording visuals; no file audio is selected.");
     } catch (error) {
       cleanupRecording.current?.(); cleanupRecording.current = null;
       canvasStream?.getTracks().forEach(track => track.stop()); audio?.release();

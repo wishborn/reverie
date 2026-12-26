@@ -113,7 +113,13 @@ export function validateControl(control: string, value: JsonValue): void {
     case "crossfader": number(value, control, 0, 1); break;
     case "playlistBeats": case "playlistBars": if (!Number.isInteger(number(value, control, 1, 32))) throw new Error(`${control} must be an integer`); break;
     case "playlistRandom": case "playlistPlaying": case "playback": case "panelOpen": case "uiHidden": bool(value, control); break;
-    case "source": if (value !== "fake" && value !== "file") throw new Error("Invalid source"); break;
+    case "source": if (!["fake", "file", "microphone", "tab", "stream"].includes(value as string)) throw new Error("Invalid source"); break;
+    case "streamUrl": {
+      if (typeof value !== "string" || value.length > 2048) throw new Error("Invalid stream URL");
+      if (value) { try { const url = new URL(value); if (url.protocol !== "https:" && url.protocol !== "http:") throw new Error(); } catch { throw new Error("Invalid stream URL"); } }
+      break;
+    }
+    case "tempoRange": if (value !== "wide" && value !== "slow" && value !== "fast") throw new Error("Invalid tempo range"); break;
     case "midiLearn": case "midiRemove": if (typeof value !== "string" || value.length > 200) throw new Error("Invalid MIDI target"); break;
     case "quality": if (value !== "battery" && value !== "balanced" && value !== "max") throw new Error("Invalid quality"); break;
     case "panelTab": if (typeof value !== "string" || !["Audio", "Layers", "Camera", "Colour", "Effects", "Modulation", "Presets", "Performance", "Agent"].includes(value)) throw new Error("Invalid panel tab"); break;
@@ -270,7 +276,7 @@ export function registerReverieBridge(host: ToolHost, { adapter, agent }: { adap
     const choice = (await adapter.listPresets()).find(item => item.id === id); if (!choice) throw new Error("Unknown preset"); validateScene(choice.preset);
     adapter.stage({ label: `Set crossfader ${side} to ${choice.preset.name}`, accept: async () => { const change = adapter.setFaderPreset(side, choice); undo.finish(); undo.record("reverie_stage_fader_preset", `fader-${side}`, undefined, change); undo.finish(); } }); return ok({ staged: true });
   });
-  register("reverie_set_control", "Set a non-scene control: bpm, source, playback, quality, crossfader, playlist beats/bars/random/playing, panelOpen, panelTab, uiHidden, midiLearn or midiRemove. Starting a playlist or playback is staged. Browser file selection remains with the person.", { control: stringSchema, value: {}, gesture: gestureSchema }, ["control", "value"], args => {
+  register("reverie_set_control", "Set a non-scene control: bpm, tempoRange, source, streamUrl, playback, quality, crossfader, playlist beats/bars/random/playing, panelOpen, panelTab, uiHidden, midiLearn or midiRemove. Starting a playlist or playback is staged. Browser file selection remains with the person.", { control: stringSchema, value: {}, gesture: gestureSchema }, ["control", "value"], args => {
     const control = text(args.control, "control", 40); if (args.value === undefined) throw new Error("Missing value");
     validateControl(control, args.value);
     if ((control === "playlistPlaying" || control === "playback") && args.value === true) { adapter.stage({ label: control === "playback" ? "Start the selected audio file" : "Start playlist", accept: async () => { const change = adapter.changeControl(control, true); undo.finish(); undo.record("reverie_set_control", control, undefined, change); undo.finish(); } }); return ok({ staged: true }); }
@@ -280,9 +286,9 @@ export function registerReverieBridge(host: ToolHost, { adapter, agent }: { adap
     const action = text(args.action, "action", 32), pressed = args.pressed === undefined ? true : bool(args.pressed, "pressed");
     const change = adapter.perform(action, pressed); undo.record("reverie_perform", `pad:${action}`, gesture(args.gesture), change); return ok({ performed: action });
   });
-  register("reverie_stage_device_action", "Ask the person to trigger a browser/device action: choose_file, import_preset, import_milk, export_preset, share_preset, fullscreen, output, screenshot, start_recording, stop_recording, connect_midi or install. Browser permissions and downloaded files remain under the person's control.", { action: stringSchema }, ["action"], args => {
+  register("reverie_stage_device_action", "Ask the person to trigger a browser/device action: start_audio, stop_audio, choose_file, import_preset, import_milk, export_preset, share_preset, fullscreen, output, screenshot, start_recording, stop_recording, connect_midi or install. Browser permissions and downloaded files remain under the person's control.", { action: stringSchema }, ["action"], args => {
     const action = text(args.action, "action", 40);
-    if (!["choose_file", "import_preset", "import_milk", "export_preset", "share_preset", "fullscreen", "output", "screenshot", "start_recording", "stop_recording", "connect_midi", "install"].includes(action)) throw new Error("Unknown device action");
+    if (!["start_audio", "stop_audio", "choose_file", "import_preset", "import_milk", "export_preset", "share_preset", "fullscreen", "output", "screenshot", "start_recording", "stop_recording", "connect_midi", "install"].includes(action)) throw new Error("Unknown device action");
     adapter.stage({ label: `Run ${action.replaceAll("_", " ")}`, accept: async () => adapter.deviceAction(action) }); return ok({ staged: true });
   });
   return { dispose: () => { undo.finish(); for (const fn of dispose) fn(); }, endGesture: () => undo.finish() };

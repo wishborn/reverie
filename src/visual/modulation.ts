@@ -1,6 +1,8 @@
 import { LAYER_REGISTRY, type Preset } from "./preset";
 import type { Signals } from "../audio/SignalSource";
 import { compileExpression, type Expression } from "./expression";
+import { SIGNAL, SIGNAL_COUNT } from "@particle-academy/fancy-audio/analysis";
+import { Modulator, type GraphNode } from "@particle-academy/fancy-audio/modulate";
 
 export const SOURCES = ["none", "bass", "mid", "treble", "level", "kick", "snare", "hat", "beat", "brightness", "expression"] as const;
 export const CURVES = ["linear", "ease-in", "ease-out", "smoothstep"] as const;
@@ -77,12 +79,31 @@ export function setParameter(preset: Preset, target: string, value: number): Pre
   }
   return next;
 }
-type RuntimeLink = { link: ModulationEntry; current: number; expression?: Expression; valid: boolean };
+const SIGNAL_NAMES = { bass: "band.low", mid: "band.mid", treble: "band.high", level: "level.normalized", kick: "onset.low", snare: "onset.mid", hat: "onset.high", beat: "tempo.beat", brightness: "spectrum.brightness" } as const;
+/** Render-affecting outputs are always capped, independent of preset content. */
+export function flashingTarget(target: string) {
+  return target.startsWith("colour.") || target.startsWith("feedback.tint.") || target === "feedback.decay" || target.startsWith("post.bloom.") || target.startsWith("layers.");
+}
+function graphFor(link: ModulationEntry, flashing: boolean) {
+  const source = SIGNAL_NAMES[link.source as keyof typeof SIGNAL_NAMES];
+  if (!source) return null;
+  const nodes: GraphNode[] = [{ id: "source", type: "signal", signal: source }];
+  let from = "source";
+  if (link.curve === "ease-in") { nodes.push({ id: "curve", type: "curve", input: from, shape: "power", exponent: 2 }); from = "curve"; }
+  if (link.curve === "smoothstep") { nodes.push({ id: "curve", type: "curve", input: from, shape: "smooth" }); from = "curve"; }
+  if (link.curve === "ease-out") {
+    nodes.push({ id: "inverse", type: "curve", input: from, shape: "invert" }, { id: "power", type: "curve", input: "inverse", shape: "power", exponent: 2 }, { id: "curve", type: "curve", input: "power", shape: "invert" }); from = "curve";
+  }
+  return { version: 1, nodes, outputs: [{ name: "value", from, min: 0, max: 1, flashing }] };
+}
+type RuntimeLink = { link: ModulationEntry; current: number; expression?: Expression; valid: boolean; modulator?: Modulator };
 export type Binding = { value: number; base: number; p: Parameter; links: RuntimeLink[]; expressionFailed: boolean };
 /** Bindings and signal reads are reused. Allocation happens only when the scene JSON changes. */
 export class ModulationEvaluator {
   private readonly byTarget = new Map<string, Binding>();
   private readonly expressions = new Map<string, Expression>();
+  private readonly frame = new Float32Array(SIGNAL_COUNT);
+  private clock = 0;
   private bindings: Binding[] = [];
   constructor(private readonly reportExpression?: (target: string, failed: boolean) => void) {}
   configure(preset: Preset) {
@@ -99,7 +120,16 @@ export class ModulationEvaluator {
             try { expression = compileExpression(link.expression); if (this.expressions.size >= 512) this.expressions.clear(); this.expressions.set(link.expression, expression); } catch { /* Invalid in-memory data falls back to base. */ }
           }
         }
-        return { link, current: previous[index]?.current ?? 0, expression, valid: false };
+        const flashing = flashingTarget(p.target), prior = previous[index];
+        let modulator = prior?.modulator;
+        if (!prior || prior.link.source !== link.source || prior.link.curve !== link.curve || !modulator) {
+          const graph = graphFor(link, flashing);
+          if (graph) {
+            if (modulator) { const result = modulator.replace(graph); if (!result.ok) throw new Error("Invalid modulation graph"); }
+            else modulator = new Modulator(graph, { flashingOutputs: flashing ? ["value"] : [] });
+          } else modulator = undefined;
+        }
+        return { link, current: previous[index]?.current ?? 0, expression, valid: false, modulator };
       });
       return b;
     });
@@ -110,6 +140,11 @@ export class ModulationEvaluator {
     return b;
   }
   evaluate(signals: Readonly<Signals>, dt: number, time = 0) {
+    this.clock += Math.max(0, Number.isFinite(dt) ? dt : 0);
+    const frame = this.frame;
+    frame[SIGNAL.BAND_LOW] = signals.bass; frame[SIGNAL.BAND_MID] = signals.mid; frame[SIGNAL.BAND_HIGH] = signals.treble;
+    frame[SIGNAL.LEVEL_NORMALIZED] = signals.level; frame[SIGNAL.ONSET_LOW] = signals.kick; frame[SIGNAL.ONSET_MID] = signals.snare;
+    frame[SIGNAL.ONSET_HIGH] = signals.hat; frame[SIGNAL.TEMPO_BEAT] = signals.beat; frame[SIGNAL.SPECTRUM_BRIGHTNESS] = signals.brightness;
     for (let i = 0; i < this.bindings.length; i++) {
       const b = this.bindings[i], p = b.p;
       let value = b.base;
@@ -124,10 +159,7 @@ export class ModulationEvaluator {
           else expressionFailed = true;
           continue;
         }
-        let s = clamp(signals[m.source], 0, 1);
-        if (m.curve === "ease-in") s *= s;
-        else if (m.curve === "ease-out") s = 1 - (1 - s) * (1 - s);
-        else if (m.curve === "smoothstep") s = s * s * (3 - 2 * s);
+        const s = state.modulator?.evaluate(frame, this.clock)[0] ?? 0;
         const delta = s * m.amount * (p.max - p.min);
         const alpha = m.smooth <= 0 ? 1 : 1 - Math.exp(-Math.max(0, dt) / m.smooth);
         state.current += (delta - state.current) * alpha;
