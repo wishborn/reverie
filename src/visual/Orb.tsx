@@ -7,9 +7,10 @@ import { createPipeline } from "./pipeline";
 import { ModulationEvaluator } from "./modulation";
 import type { Layer, Preset } from "./preset";
 
-function LayerStack({ source, preset }: { source: RefObject<SignalSource>; preset: Preset }) {
+function LayerStack({ source, preset, weights }: { source: RefObject<SignalSource>; preset: Preset; weights?: Record<string, number> }) {
   const { scene, camera, renderer, controls, canvas, onFrame } = useStage();
   const current = useRef(preset); current.current = preset;
+  const currentWeights = useRef(weights); currentWeights.current = weights;
   useEffect(() => {
     const reduced = window.matchMedia("(prefers-reduced-motion: reduce)");
     // An explicit scene background is cleared in the render target's linear colour space.
@@ -52,7 +53,11 @@ function LayerStack({ source, preset }: { source: RefObject<SignalSource>; prese
       mod.evaluate(signals, dt);
       controls.autoRotateSpeed = orbit.value;
       camera.position.sub(controls.target).setLength(distance.value).add(controls.target);
-      for (const layer of layers) if (layer.runtime.object.visible) layer.runtime.update(signals, now, dt, reduced.matches);
+      for (const layer of layers) {
+        const weight = currentWeights.current?.[layer.id] ?? 1;
+        layer.runtime.setOpacity(weight);
+        if (layer.runtime.object.visible && weight > 0) layer.runtime.update(signals, now, dt, reduced.matches);
+      }
       pipeline.update(current.current, signals, now, dt, reduced.matches);
       controls.autoRotate = !reduced.matches;
     });
@@ -66,6 +71,6 @@ function LayerStack({ source, preset }: { source: RefObject<SignalSource>; prese
   return null;
 }
 
-export function Orb({ source, preset }: { source: RefObject<SignalSource>; preset: Preset }) {
-  return <Stage cameraRadius={5.5} cameraTarget={[0, 0, 0]} clearColor="#080919" fullscreenButton={false} className="stage"><LayerStack source={source} preset={preset} /></Stage>;
+export function Orb({ source, preset, weights }: { source: RefObject<SignalSource>; preset: Preset; weights?: Record<string, number> }) {
+  return <Stage cameraRadius={5.5} cameraTarget={[0, 0, 0]} clearColor="#080919" fullscreenButton={false} className="stage"><LayerStack source={source} preset={preset} weights={weights} /></Stage>;
 }

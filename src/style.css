@@ -54,12 +54,21 @@ input[type=range] { width: 100%; margin-top: 1.6rem; accent-color: #c3acf9; curs
 @media (max-width: 640px) { .masthead { top: 1.4rem; left: 1.3rem; }.controls-trigger { top: 1.4rem; right: 1.3rem; }.caption { left: 1.3rem; bottom: 2rem; }.safety-note { display: none; }.drawer-body { padding: 1.5rem !important; }.control-group { margin-top: 2rem; }.drawer-bottom { margin-top: 2rem; } }
 
 /* Translucent, but dark enough to remain readable over bright visuals. */
-.control-drawer { background: rgba(15, 13, 28, .93) !important; backdrop-filter: blur(22px) saturate(130%); }
-.panel-tabs { display: flex; overflow-x: auto; gap: .2rem; margin-top: 1.8rem; scrollbar-width: thin; }
-.panel-tabs [role=tab] { flex: 0 0 auto; white-space: nowrap; }
+.control-drawer { background: rgba(15, 13, 28, .93) !important;  }
+.panel-tabs { display: grid !important; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: .1rem; margin-top: 1.8rem; }
+.panel-tabs [role=tab] { min-width: 0; justify-content: center; padding: .65rem .1rem; font-size: clamp(.58rem, 2.7vw, .75rem); white-space: nowrap; }
 .panel-section { display: grid; gap: 1rem; padding: 1.5rem 0; }
 .parameter-control { border-bottom: 1px solid rgba(199, 180, 244, .16); padding: 1rem 0; }
 .parameter-control input[type=range] { margin-top: .35rem; }
 .modulation-row { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; align-items: end; margin: .8rem 0; }
 .parameter-control [data-react-fancy-accordion-content] { display: grid; gap: .75rem; }
 @media (max-width: 640px) { .control-drawer { max-height: 88dvh; } .modulation-row { grid-template-columns: 1fr; } }
+.preset-library { gap: .9rem; }
+.preset-actions { display: flex; flex-wrap: wrap; gap: .4rem; margin: .6rem 0; }
+.preset-card { border: 1px solid #49405c; border-radius: .65rem; padding: .7rem; margin: .8rem 0; }
+.preset-thumb { display: block; width: 100%; aspect-ratio: 8 / 5; object-fit: cover; border-radius: .4rem; }
+.preset-info { display: grid; gap: .25rem; margin-top: .6rem; }
+.preset-info span { color: #b5acc6; font-size: .75rem; }
+.controller-keyboard { display: grid; grid-template-columns: repeat(7, minmax(0,1fr)); gap: .25rem; margin-top: .6rem; }
+.controller-keyboard button { min-width: 0; padding: .35rem .1rem; }
+.global-error { position: absolute; bottom: 6rem; left: 2rem; color: #ffd4df; background: #381723; padding: .7rem; border-radius: .5rem; }

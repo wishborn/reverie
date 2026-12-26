@@ -7,6 +7,8 @@ import { SilentSource } from "./audio/SilentSource";
 import type { SignalSource } from "./audio/SignalSource";
 import { useGamepad } from "./useGamepad";
 import { Orb } from "./visual/Orb";
+import { decodePreset } from "./presets/share";
+import { usePresetPlayer } from "./presets/usePresetPlayer";
 import { FIRST_LIGHT, parsePreset } from "./visual/preset";
 
 class StageBoundary extends Component<{ children: ReactNode }, { failed: boolean }> {
@@ -28,6 +30,11 @@ export default function App() {
   const [playing, setPlaying] = useState(false);
   const [message, setMessage] = useState("");
   const [preset, setPreset] = useState(() => parsePreset(FIRST_LIGHT));
+  const player = usePresetPlayer(source, `${kind}:${fileName}`, preset, setPreset);
+  useEffect(() => {
+    const match = /^#preset=([A-Za-z0-9_-]+)$/.exec(location.hash);
+    if (match) decodePreset(match[1]).then(setPreset).catch(() => setMessage("This preset link is invalid or unsupported."));
+  }, []);
   const [small, setSmall] = useState(() => window.matchMedia("(max-width: 640px)").matches);
   useEffect(() => {
     const media = window.matchMedia("(max-width: 640px)");
@@ -82,13 +89,14 @@ export default function App() {
     catch { if (serial.current === token) setMessage("Playback couldn't start. Check the file and try again."); }
   }
   return <main className="experience">
-    <StageBoundary><Orb source={source} preset={preset} /></StageBoundary>
+    <StageBoundary><Orb source={source} preset={preset} weights={player.weights} /></StageBoundary>
     <div className="ambient-ring" aria-hidden="true" />
     <header className="masthead"><div className="mark" aria-hidden="true">✳</div><div><div className="brand">REVERIE</div><div className="eyebrow">A SPACE FOR SOUND</div></div></header>
     <button ref={launcher} className="controls-trigger" onClick={() => setOpen(true)} aria-label="Open audio controls" aria-expanded={open}>☰ <span>Controls</span></button>
-    <div className="caption"><span className="caption-line" /> <div><span className="caption-title">FIRST LIGHT</span><span className="caption-sub">{kind === "fake" ? `SYNTHETIC PULSE · ${bpm} BPM` : fileName || "SELECT AN AUDIO FILE"}</span></div></div>
+    <div className="caption"><span className="caption-line" /> <div><span className="caption-title">{preset.name.toUpperCase()}</span><span className="caption-sub">{kind === "fake" ? `SYNTHETIC PULSE · ${bpm} BPM` : fileName || "SELECT AN AUDIO FILE"}</span></div></div>
+    {message && kind === "fake" && <p className="global-error" role="alert">{message}</p>}
     <div className="safety-note">GENTLE MOTION · NO FULL-SCREEN FLASHES</div>
-    <ControlPanel open={open} close={() => setOpen(false)} small={small} tab={tab} setTab={setTab} preset={preset} setPreset={setPreset} audio={<>
+    <ControlPanel open={open} close={() => setOpen(false)} small={small} tab={tab} setTab={setTab} preset={preset} setPreset={setPreset} player={player} audio={<>
       <Select label="Sound source" list={[{value:"fake",label:"Fake"},{value:"file",label:"File"}]} value={kind} onValueChange={v => choose(v as "fake" | "file")} />
       {kind === "fake" ? <><Slider label="Tempo (BPM)" min={40} max={200} step={1} value={bpm} showValue onValueChange={tempo} /><p className="hint">A quiet rhythm, made for exploring.</p></> : <>
         <input ref={input} className="file-input" type="file" accept="audio/*" onChange={load} tabIndex={-1} aria-label="Choose an audio file" />
