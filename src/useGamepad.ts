@@ -22,7 +22,7 @@ export function useGamepad(open: boolean, setOpen: (open: boolean) => void, swit
             else if (active instanceof HTMLSelectElement) {
               active.selectedIndex = (active.selectedIndex + 1) % active.options.length;
               active.dispatchEvent(new Event("change", { bubbles: true }));
-            } else if (active instanceof HTMLButtonElement) active.click();
+            } else if (active instanceof HTMLButtonElement || (active instanceof HTMLInputElement && active.type === "color")) active.click();
           } else if (open && (i === 2 || i === 3)) switchTab(i === 2 ? -1 : 1);
           else if (open && (i === 6 || i === 7) && active instanceof HTMLInputElement && active.type === "range") {
             const next = Math.max(Number(active.min), Math.min(Number(active.max), Number(active.value) + (i === 6 ? -1 : 1) * Number(active.step || 1)));

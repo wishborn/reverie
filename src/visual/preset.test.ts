@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { FIRST_LIGHT, LAYER_REGISTRY, parsePreset } from "./preset";
 import { LAYER_FACTORIES, createLayer } from "./layers";
 import { ModulationEvaluator } from "./modulation";
+import { TIERS } from "./quality";
 import { FakeSource } from "../audio/FakeSource";
 
 describe("layer registry and saved preset validation", () => {
@@ -42,8 +43,21 @@ describe("layer registry and saved preset validation", () => {
     particles.update(signal, 0, 1 / 60, false);
     ring.update(signal, 0, 1 / 60, false);
     expect(orb.object.scale.x).toBeGreaterThan(1);
-    expect(particles.object.geometry.attributes.position.count).toBe(350);
+    expect(particles.object.geometry.attributes.position.count).toBe(1000);
     expect(particles.object.material.uniforms.uBurst.value).toBe(0);
+    particles.update(signal, 1, 1 / 60, false, TIERS[0]);
+    expect(particles.object.geometry.drawRange.count).toBe(150);
+    orb.update(signal, 1, 1 / 60, false, TIERS[0]);
+    expect(orb.object.geometry.parameters.detail).toBe(6);
+    orb.update(signal, 1, 1 / 60, true, TIERS[0]); particles.update(signal, 1, 1 / 60, true); ring.update(signal, 1, 1 / 60, true);
+    const still = orb.object.geometry.attributes.position.array.slice(), rotation = orb.object.rotation.y;
+    const stillRing = ring.object.instanceMatrix.array.slice();
+    orb.update(source.read(2), 2, 1, true, TIERS[0]); particles.update(signal, 2, 1, true); ring.update(signal, 2, 1, true);
+    expect(Array.from(orb.object.geometry.attributes.position.array)).toEqual(Array.from(still));
+    expect(orb.object.rotation.y).toBe(rotation); expect(orb.object.scale.x).toBe(1);
+    expect(particles.object.material.uniforms.uReduced.value).toBe(1);
+    expect(Array.from(ring.object.instanceMatrix.array)).toEqual(Array.from(stillRing));
+    ring.update(signal, 0, 1 / 60, false);
     const first = ring.object.instanceMatrix.array.slice();
     ring.update(source.read(0.25), 0.25, 0.25, false);
     expect(Array.from(ring.object.instanceMatrix.array)).not.toEqual(Array.from(first));
