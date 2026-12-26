@@ -52,3 +52,14 @@ input[type=range] { width: 100%; margin-top: 1.6rem; accent-color: #c3acf9; curs
 .drawer-bottom { margin-top: 4rem; color: #b7a5ea; font-size: .63rem; font-weight: 700; letter-spacing: .13em; }.drawer-bottom p { color: #938ba3; font-size: .72rem; font-weight: 400; letter-spacing: 0; margin-top: .8rem; }
 .status-dot { display: inline-block; width: .42rem; height: .42rem; border-radius: 50%; background: #bca8f4; margin-right: .4rem; }
 @media (max-width: 640px) { .masthead { top: 1.4rem; left: 1.3rem; }.controls-trigger { top: 1.4rem; right: 1.3rem; }.caption { left: 1.3rem; bottom: 2rem; }.safety-note { display: none; }.drawer-body { padding: 1.5rem !important; }.control-group { margin-top: 2rem; }.drawer-bottom { margin-top: 2rem; } }
+
+/* Translucent, but dark enough to remain readable over bright visuals. */
+.control-drawer { background: rgba(15, 13, 28, .93) !important; backdrop-filter: blur(22px) saturate(130%); }
+.panel-tabs { display: flex; overflow-x: auto; gap: .2rem; margin-top: 1.8rem; scrollbar-width: thin; }
+.panel-tabs [role=tab] { flex: 0 0 auto; white-space: nowrap; }
+.panel-section { display: grid; gap: 1rem; padding: 1.5rem 0; }
+.parameter-control { border-bottom: 1px solid rgba(199, 180, 244, .16); padding: 1rem 0; }
+.parameter-control input[type=range] { margin-top: .35rem; }
+.modulation-row { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; align-items: end; margin: .8rem 0; }
+.parameter-control [data-react-fancy-accordion-content] { display: grid; gap: .75rem; }
+@media (max-width: 640px) { .control-drawer { max-height: 88dvh; } .modulation-row { grid-template-columns: 1fr; } }

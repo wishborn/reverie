@@ -1,3 +1,4 @@
+import { validateModulation, type ModulationEntry } from "./modulation";
 export type Blend = "normal" | "add";
 export type Layer =
   | { id: string; type: "geometry"; enabled: boolean; blend: Blend; params: { detail: number; bass: number; pulse: number } }
@@ -10,11 +11,16 @@ export interface Preset {
   version: 1; name: string; layers: Layer[];
   feedback: { enabled: boolean; blend: "under" | "over"; zoom: number; rotate: number; swirl: number; decay: number; tint: string };
   post: PostEffect[];
+  camera: { radius: number; orbitSpeed: number };
+  colour: { hue: number; saturation: number; lightness: number };
+  modulation: ModulationEntry[];
 }
 
 /** Plain JSON: later preset storage can save this without serializing renderer objects. */
 export const FIRST_LIGHT: Preset = {
   version: 1, name: "First light",
+  camera: { radius: 5.5, orbitSpeed: 0.35 },
+  colour: { hue: 0.70, saturation: 0.65, lightness: 0.38 }, modulation: [],
   layers: [
     { id: "orb", type: "geometry", enabled: true, blend: "normal", params: { detail: 20, bass: 0.14, pulse: 0.10 } },
     { id: "swarm", type: "particles", enabled: true, blend: "add", params: { count: 900, size: 0.028, speed: 0.32 } },
@@ -53,8 +59,10 @@ function fields(value: unknown, rules: Record<string, Rule>, label: string) {
 
 /** Reject bad saved data before it can allocate GPU resources or reach shaders. */
 export function parsePreset(input: unknown): Preset {
-  const p = object(input, "preset");
-  keys(p, ["version", "name", "layers", "feedback", "post"], "preset");
+  const p = { ...object(input, "preset") };
+  // Presets saved before modulation retain their original appearance.
+  p.camera ??= FIRST_LIGHT.camera; p.colour ??= FIRST_LIGHT.colour; p.modulation ??= [];
+  keys(p, ["version", "name", "layers", "feedback", "post", "camera", "colour", "modulation"], "preset");
   if (p.version !== 1 || typeof p.name !== "string" || !p.name.trim() || p.name.length > 100) throw new Error("invalid preset identity");
   if (!Array.isArray(p.layers) || p.layers.length > 12) throw new Error("invalid layers");
   const ids = new Set<string>();
@@ -81,5 +89,8 @@ export function parsePreset(input: unknown): Preset {
     else if (effect.type === "kaleidoscope") fields(effect.params, { segments: { min: 2, max: 12, integer: true } }, "kaleidoscope");
     else throw new Error("unknown effect type");
   }
-  return structuredClone(input) as Preset;
+  fields(p.camera, { radius: { min: 3, max: 9 }, orbitSpeed: { min: 0, max: 2 } }, "camera");
+  fields(p.colour, { hue: { min: 0, max: 1 }, saturation: { min: 0, max: 1 }, lightness: { min: 0.05, max: 0.8 } }, "colour");
+  validateModulation(p as unknown as Preset);
+  return structuredClone(p) as unknown as Preset;
 }

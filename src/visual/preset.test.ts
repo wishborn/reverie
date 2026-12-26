@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { FIRST_LIGHT, LAYER_REGISTRY, parsePreset } from "./preset";
 import { LAYER_FACTORIES, createLayer } from "./layers";
+import { ModulationEvaluator } from "./modulation";
 import { FakeSource } from "../audio/FakeSource";
 
 describe("layer registry and saved preset validation", () => {
@@ -10,8 +11,9 @@ describe("layer registry and saved preset validation", () => {
     expect(parsed.layers).not.toBe(FIRST_LIGHT.layers);
     expect(Object.keys(LAYER_REGISTRY).sort()).toEqual(["geometry", "particles", "spectrum"]);
     expect(Object.keys(LAYER_FACTORIES).sort()).toEqual(Object.keys(LAYER_REGISTRY).sort());
+    const mod = new ModulationEvaluator(); mod.configure(parsed);
     for (const definition of parsed.layers) {
-      const runtime = createLayer(definition, true);
+      const runtime = createLayer(definition, true, mod);
       expect(runtime.object).toBeTruthy();
       runtime.dispose();
     }
@@ -32,7 +34,8 @@ describe("layer registry and saved preset validation", () => {
   });
   it("drives the geometry, mobile particle burst, and ring from the same beat", () => {
     const [geometryDefinition, particleDefinition, ringDefinition] = parsePreset(FIRST_LIGHT).layers;
-    const orb = createLayer(geometryDefinition, false), particles = createLayer(particleDefinition, true), ring = createLayer(ringDefinition, false);
+    const mod = new ModulationEvaluator(); mod.configure(FIRST_LIGHT);
+    const orb = createLayer(geometryDefinition, false, mod), particles = createLayer(particleDefinition, true, mod), ring = createLayer(ringDefinition, false, mod);
     const source = new FakeSource(120);
     const signal = source.read(0);
     orb.update(signal, 0, 1 / 60, false);

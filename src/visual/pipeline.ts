@@ -4,6 +4,7 @@ import { RenderPass } from "three/addons/postprocessing/RenderPass.js";
 import { ShaderPass } from "three/addons/postprocessing/ShaderPass.js";
 import { UnrealBloomPass } from "three/addons/postprocessing/UnrealBloomPass.js";
 import { Pass, FullScreenQuad } from "three/addons/postprocessing/Pass.js";
+import type { ModulationEvaluator } from "./modulation";
 import type { Preset } from "./preset";
 import type { Signals } from "../audio/SignalSource";
 import { FinalLimiter } from "./FinalLimiter";
@@ -63,15 +64,15 @@ class FeedbackPass extends Pass {
     this.material = shader(feedbackShader, { tDiffuse: { value: null }, tHistory: { value: null }, uZoom: { value: 1 }, uRotate: { value: 0 }, uSwirl: { value: 0 }, uDecay: { value: 0 }, uOver: { value: 0 }, uEnabled: { value: 0 }, uTint: { value: new THREE.Color("#ffffff") } });
     this.quad = new FullScreenQuad(this.material);
   }
-  configure(preset: Preset, dt: number, reduced: boolean) {
+  configure(preset: Preset, dt: number, reduced: boolean, mod: ModulationEvaluator) {
     const f = preset.feedback, u = this.material.uniforms;
-    u.uZoom.value = reduced ? 1 : Math.pow(f.zoom, dt * 60);
-    u.uRotate.value = reduced ? 0 : f.rotate * dt * 60;
-    u.uSwirl.value = reduced ? 0 : f.swirl * dt * 60;
-    u.uDecay.value = Math.pow(f.decay, dt * 60);
+    u.uZoom.value = reduced ? 1 : Math.pow(mod.bind("feedback.zoom").value, dt * 60);
+    u.uRotate.value = reduced ? 0 : mod.bind("feedback.rotate").value * dt * 60;
+    u.uSwirl.value = reduced ? 0 : mod.bind("feedback.swirl").value * dt * 60;
+    u.uDecay.value = Math.pow(mod.bind("feedback.decay").value, dt * 60);
     u.uOver.value = f.blend === "over" ? 1 : 0;
     u.uEnabled.value = f.enabled ? 1 : 0;
-    u.uTint.value.set(f.tint);
+    u.uTint.value.setRGB(mod.bind("feedback.tint.red").value, mod.bind("feedback.tint.green").value, mod.bind("feedback.tint.blue").value, THREE.SRGBColorSpace);
   }
   render(renderer: any, writeBuffer: any, readBuffer: any) {
     this.material.uniforms.tDiffuse.value = readBuffer.texture;
@@ -151,7 +152,7 @@ class SafeOutputPass extends Pass {
 }
 
 /** Stage owns the render loop; intercept only its scene render and restore it on teardown. */
-export function createPipeline(renderer: any, scene: any, camera: any, preset: Preset) {
+export function createPipeline(renderer: any, scene: any, camera: any, preset: Preset, mod: ModulationEvaluator) {
   const originalRender = renderer.render;
   const history = new History(renderer);
   const target = new THREE.WebGLRenderTarget(1, 1, { type: history.highPrecision ? THREE.HalfFloatType : THREE.UnsignedByteType });
@@ -187,14 +188,14 @@ export function createPipeline(renderer: any, scene: any, camera: any, preset: P
         width = size.x; height = size.y;
         composer.setSize(width, height); history.resize(renderer, width, height);
       }
-      feedback.configure(current, delta, reduced); safety.configure(delta);
+      feedback.configure(current, delta, reduced, mod); safety.configure(delta);
       if (current.post[0].type !== firstEffect) {
         firstEffect = current.post[0].type;
         composer.passes.splice(2, 2, firstEffect === "bloom" ? bloom : kaleido, firstEffect === "bloom" ? kaleido : bloom);
       }
       for (const effect of current.post) {
-        if (effect.type === "bloom") { bloom.enabled = effect.enabled; bloom.strength = effect.params.strength * (0.8 + signals.bass * 0.2); bloom.radius = effect.params.radius; bloom.threshold = effect.params.threshold; }
-        else { kaleido.enabled = effect.enabled; kaleido.uniforms.uSegments.value = effect.params.segments; kaleido.uniforms.uTurn.value = reduced ? 0 : time * 0.015; }
+        if (effect.type === "bloom") { bloom.enabled = effect.enabled; bloom.strength = mod.bind("post.bloom.params.strength").value * (0.8 + signals.bass * 0.2); bloom.radius = mod.bind("post.bloom.params.radius").value; bloom.threshold = mod.bind("post.bloom.params.threshold").value; }
+        else { kaleido.enabled = effect.enabled; kaleido.uniforms.uSegments.value = mod.bind("post.kaleidoscope.params.segments").value; kaleido.uniforms.uTurn.value = reduced ? 0 : time * 0.015; }
       }
     },
     dispose() {
