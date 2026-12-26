@@ -9,6 +9,7 @@ export function blendPresets(from: Preset, to: Preset, progress: number): BlendF
   if (t === 0) return { preset: structuredClone(from), weights: Object.fromEntries(from.layers.map(l => [l.id, l.enabled ? 1 : 0])) };
   if (t === 1) return { preset: structuredClone(to), weights: Object.fromEntries(to.layers.map(l => [l.id, l.enabled ? 1 : 0])) };
   const result = structuredClone(to), weights: Record<string, number> = {};
+  if (from.alwaysLimit || to.alwaysLimit) result.alwaysLimit = true;
   const source = new Map(from.layers.map(l => [l.id, l]));
   const used = new Set([...from.layers, ...to.layers].map(layer => layer.id));
   const renamed = new Map<string, string>();
@@ -37,7 +38,7 @@ export function blendPresets(from: Preset, to: Preset, progress: number): BlendF
   for (const old of source.values()) { result.layers.unshift(structuredClone(old)); weights[old.id] = old.enabled ? 1 - t : 0; }
   for (const key of ["radius", "orbitSpeed"] as const) result.camera[key] = lerp(from.camera[key], to.camera[key], t);
   for (const key of ["hue", "saturation", "lightness"] as const) result.colour[key] = lerp(from.colour[key], to.colour[key], t);
-  for (const key of ["zoom", "rotate", "swirl", "decay"] as const) result.feedback[key] = lerp(from.feedback[key], to.feedback[key], t);
+  for (const key of ["zoom", "rotate", "swirl", "decay", "offsetX", "offsetY", "centerX", "centerY"] as const) result.feedback[key] = lerp(from.feedback[key], to.feedback[key], t);
   result.feedback.tint = mixHex(from.feedback.tint, to.feedback.tint, t);
   result.feedback.decay = lerp(from.feedback.enabled ? from.feedback.decay : 0, to.feedback.enabled ? to.feedback.decay : 0, t);
   result.feedback.enabled = from.feedback.enabled || to.feedback.enabled;

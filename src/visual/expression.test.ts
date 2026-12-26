@@ -26,6 +26,7 @@ describe("safe expressions", () => {
   });
   it("implements the function set with explicit arity and deterministic noise", () => {
     expect(value("cos(0)+sin(0)+tan(0)+abs(-2)+floor(1.9)+fract(-1.25)")).toBeCloseTo(4.75);
+    expect(value("asin(0)+acos(1)+atan(0)+atan2(0,1)+log(1)+log10(100)")).toBeCloseTo(2);
     expect(value("min(3,2,1) + max(1,2,3)")).toBe(4);
     expect(value("clamp(3,0,1)+mix(1,3,.5)+step(.5,.6)+smoothstep(0,1,.5)")).toBeCloseTo(4.5);
     expect(value("pulse(2.25,.5) + pulse(2.75,.5)")).toBe(1);

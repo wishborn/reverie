@@ -85,3 +85,4 @@ input[type=range] { width: 100%; margin-top: 1.6rem; accent-color: #c3acf9; curs
 .midi-map { display: flex; align-items: center; justify-content: space-between; gap: .5rem; overflow-wrap: anywhere; padding: .4rem 0; }
 .shader-editor { display: grid; gap: .75rem; min-width: 0; }
 .shader-error { max-height: 12rem; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
+.milk-drop { border: 1px dashed #776b91; border-radius: .6rem; padding: .8rem; color: #c7bddb; font-size: .8rem; }

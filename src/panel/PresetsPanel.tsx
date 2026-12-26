@@ -6,6 +6,7 @@ import { deleteSaved, listSaved, newSaved, putSaved, type SavedPreset } from "..
 import { encodePreset, shareUrl } from "../presets/share";
 import { captureThumbnail } from "../presets/thumbnail";
 import type { PlaylistEntry, PresetPlayer } from "../presets/usePresetPlayer";
+import { importMilk, MAX_MILK_BYTES, type ImportReport } from "../milkdrop/import";
 
 export function PresetsPanel({ preset, player }: { preset: Preset; player: PresetPlayer }) {
   const [saved, setSaved] = useState<SavedPreset[]>([]);
@@ -13,7 +14,9 @@ export function PresetsPanel({ preset, player }: { preset: Preset; player: Prese
   const [keyboardTarget, setKeyboardTarget] = useState("name");
   const [tagsEdited, setTagsEdited] = useState(false);
   const [status, setStatus] = useState(""), [link, setLink] = useState("");
+  const [milkReport, setMilkReport] = useState<ImportReport | null>(null);
   const input = useRef<HTMLInputElement>(null);
+  const milkInput = useRef<HTMLInputElement>(null);
   async function refresh() { setSaved(await listSaved()); }
   useEffect(() => { refresh().catch(() => setStatus("Couldn't open the local preset library.")); }, []);
   async function run(action: () => Promise<void>) { try { await action(); } catch (error) { setStatus(error instanceof Error ? error.message : "That action failed."); } }
@@ -30,6 +33,16 @@ export function PresetsPanel({ preset, player }: { preset: Preset; player: Prese
   async function importFile(event: ChangeEvent<HTMLInputElement>) {
     const file = event.currentTarget.files?.[0]; event.currentTarget.value = ""; if (!file) return;
     await run(async () => { if (file.size > 512 * 1024) throw new Error("Preset is too large"); const p = parsePreset(JSON.parse(await file.text())); if (!await player.load(p)) throw new Error("Import was interrupted by another look."); await new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))); const thumbnail = await captureThumbnail(); if (!thumbnail) throw new Error("Could not capture the imported look. Try again."); await putSaved(newSaved(p, thumbnail)); await refresh(); setStatus(`Imported ${p.name}.`); });
+  }
+  async function importMilkFile(file: File) {
+    setMilkReport(null);
+    if (!/\.milk$/i.test(file.name)) throw new Error("Choose a .milk file");
+    if (file.size > MAX_MILK_BYTES) throw new Error("MilkDrop file exceeds 256 KiB");
+    const imported = importMilk(await file.text(), file.name); setMilkReport(imported.report);
+    if (!await player.load(imported.preset)) throw new Error("Import was interrupted by another look.");
+    await new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
+    const thumbnail = await captureThumbnail(); if (!thumbnail) throw new Error("Could not capture the imported look. Try again.");
+    await putSaved(newSaved(imported.preset, thumbnail)); await refresh(); setStatus(`Imported ${imported.preset.name}. Review the translation report below.`);
   }
   async function share() { const url = shareUrl(await encodePreset(preset)); setLink(url); try { await navigator.clipboard.writeText(url); setStatus("Share link copied."); } catch { setStatus("Share link ready to copy below."); } }
   function addCharacter(character: string) {
@@ -62,8 +75,11 @@ export function PresetsPanel({ preset, player }: { preset: Preset; player: Prese
     <Input label="Name for save or rename" value={name} onValueChange={setName} maxLength={100} placeholder={preset.name} />
     <Input label="Tags for save or retag (comma separated)" value={tags} onValueChange={value => { setTags(value); setTagsEdited(true); }} maxLength={400} />
     <div className="preset-actions"><Button onClick={() => run(save)}>Save current look</Button><Button onClick={() => player.load(vary(preset, .5))}>Surprise me</Button><Button onClick={() => player.load(vary(preset, .08))}>Mutate</Button></div>
-    <div className="preset-actions"><Button onClick={() => run(() => exportPreset(preset))}>Export current</Button><Button onClick={() => input.current?.click()}>Import .reverie.json</Button><Button onClick={() => run(share)}>Share current</Button></div>
+    <div className="preset-actions"><Button onClick={() => run(() => exportPreset(preset))}>Export current</Button><Button onClick={() => input.current?.click()}>Import .reverie.json</Button><Button onClick={() => milkInput.current?.click()}>Import .milk</Button><Button onClick={() => run(share)}>Share current</Button></div>
     <input ref={input} className="file-input" type="file" accept=".json,application/json" onChange={importFile} tabIndex={-1} aria-label="Import preset file" />
+    <input ref={milkInput} className="file-input" type="file" accept=".milk" tabIndex={-1} aria-label="Import MilkDrop preset" onChange={event => { const file = event.currentTarget.files?.[0]; event.currentTarget.value = ""; if (file) void run(() => importMilkFile(file)); }} />
+    <div className="milk-drop" onDragOver={event => event.preventDefault()} onDrop={event => { event.preventDefault(); const file = event.dataTransfer.files[0]; if (file) void run(() => importMilkFile(file)); }}>Drop your own .milk file here, or use Import .milk.</div>
+    {milkReport && <section aria-label="MilkDrop import report"><h2>MilkDrop import report</h2><Accordion type="multiple" defaultValue={milkReport.skipped.length ? ["skipped"] : []}>{(["exact", "approximated", "skipped"] as const).map(kind => <Accordion.Item key={kind} value={kind}><Accordion.Trigger>{kind[0].toUpperCase() + kind.slice(1)} · {milkReport[kind].length}</Accordion.Trigger><Accordion.Content><ul>{milkReport[kind].map((item, index) => <li key={index}>{item}</li>)}</ul></Accordion.Content></Accordion.Item>)}</Accordion></section>}
     {link && <Input label="Share link" value={link} readOnly onFocus={e => e.currentTarget.select()} />}
     {status && <p role="status" className="hint">{status}</p>}
     <Input type="search" label="Search names and tags" value={search} onValueChange={setSearch} />
