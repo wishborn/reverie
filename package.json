@@ -10,7 +10,7 @@
     "test": "vitest run"
   },
   "dependencies": {
-    "@particle-academy/agent-integrations": "0.71.1",
+    "@particle-academy/agent-integrations": "0.72.0",
     "@particle-academy/fancy-3d": "0.8.0",
     "@particle-academy/fancy-3d-three": "0.6.0",
     "@particle-academy/fancy-audio": "0.1.0",

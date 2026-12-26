@@ -6,6 +6,7 @@ export class FileSource extends FancySource {
   readonly audio: HTMLAudioElement;
   private readonly url: string;
   private started = false;
+  private ended?: () => void;
   constructor(file: File, input: AudioInput, audio: HTMLAudioElement = new Audio()) {
     super(input);
     this.audio = audio;
@@ -20,6 +21,7 @@ export class FileSource extends FancySource {
     await playing;
   }
   pause() { this.audio.pause(); }
+  onEnded(listener: () => void) { if (this.ended) this.audio.removeEventListener("ended", this.ended); this.ended = listener; this.audio.addEventListener("ended", listener); }
   recordingAudio(): { stream: MediaStream; release: () => void } {
     const media = this.audio as HTMLAudioElement & { captureStream?: () => MediaStream; mozCaptureStream?: () => MediaStream };
     const stream = media.captureStream?.() ?? media.mozCaptureStream?.();
@@ -27,6 +29,7 @@ export class FileSource extends FancySource {
     return { stream, release: () => stream.getTracks().forEach(track => track.stop()) };
   }
   override dispose() {
+    if (this.ended) { this.audio.removeEventListener("ended", this.ended); this.ended = undefined; }
     this.audio.pause(); this.audio.removeAttribute("src"); this.audio.load(); URL.revokeObjectURL(this.url);
     super.dispose();
   }

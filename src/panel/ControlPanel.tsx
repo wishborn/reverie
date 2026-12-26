@@ -10,9 +10,9 @@ import { ShaderEditor } from "./ShaderEditor";
 import { SHADER_LOOKS } from "../visual/shaderSources";
 
 export const TABS = ["Audio", "Layers", "Camera", "Colour", "Effects", "Modulation", "Presets", "Performance", "Agent"];
-export function ControlPanel({ open, close, small, tab, setTab, preset, setPreset, audio, player, performance, shaderDiagnostics, onShaderRetry, expressionErrors, agent, presetDeviceActions, libraryRevision }: {
+export function ControlPanel({ open, close, small, tab, setTab, preset, setPreset, audio, capture, player, performance, shaderDiagnostics, onShaderRetry, expressionErrors, agent, presetDeviceActions, libraryRevision }: {
   open: boolean; close: () => void; small: boolean; tab: string; setTab: (v: string) => void;
-  preset: Preset; setPreset: React.Dispatch<React.SetStateAction<Preset>>; audio: ReactNode; player: PresetPlayer;
+  preset: Preset; setPreset: React.Dispatch<React.SetStateAction<Preset>>; audio: ReactNode; capture: ReactNode; player: PresetPlayer;
   performance: PerformanceProps;
   shaderDiagnostics: Record<string, string>;
   onShaderRetry: (id: string) => void;
@@ -42,6 +42,7 @@ export function ControlPanel({ open, close, small, tab, setTab, preset, setPrese
   }
   return <Drawer open={open} onClose={close} backdrop={false} keepMounted side={small ? "bottom" : "end"} size="xl" className="control-drawer" aria-label="Reverie controls">
     <Drawer.Body className="drawer-body">
+      {capture && <div className="in-panel-capture">{capture}</div>}
       <div className="drawer-heading"><div><div className="section-kicker">REVERIE / 01</div><h1>Shape the moment.</h1><p>Choose a sound and let the light follow.</p></div><Button onClick={close} aria-label="Close controls">×</Button></div>
       <Tabs activeTab={tab} onTabChange={setTab} variant="underline">
         <Tabs.List className="panel-tabs">{TABS.map(name => <Tabs.Tab key={name} value={name}>{name}</Tabs.Tab>)}</Tabs.List>

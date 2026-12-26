@@ -143,7 +143,7 @@ export function registerReverieBridge(host: ToolHost, { adapter, agent }: { adap
       try {
         keys(args, []); undo.finish();
         const last = readUndoHistory(agent.id).at(-1);
-        if (name === "agent_redo" || (last && ["reverie_stage_scene", "reverie_stage_preset", "reverie_stage_variation", "reverie_stage_playlist", "reverie_stage_fader_preset"].includes(last.action))) {
+        if (name === "agent_redo" || (last && ["reverie_stage_scene", "reverie_stage_preset", "reverie_stage_variation", "reverie_stage_playlist", "reverie_stage_fader_preset", "audio_replace_modulation"].includes(last.action))) {
           adapter.stage({ label: name === "agent_redo" ? "Redo the agent's action" : `Undo ${last?.label ?? "the agent's action"}`, accept: async () => { const result = await original.handler({ agentId: agent.id }); if (result.isError) throw new Error("Undo unavailable"); } });
           return ok({ staged: true });
         }
