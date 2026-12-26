@@ -139,6 +139,12 @@ export class ModulationEvaluator {
     if (!b) throw new Error(`Unknown parameter ${target}`);
     return b;
   }
+  applyExternal(target: string, value: number) {
+    const b = this.byTarget.get(target);
+    if (!b || !Number.isFinite(value)) return;
+    const bounded = clamp(value, b.p.min, b.p.max);
+    b.value = b.p.step === 1 ? Math.round(bounded) : bounded;
+  }
   evaluate(signals: Readonly<Signals>, dt: number, time = 0) {
     this.clock += Math.max(0, Number.isFinite(dt) ? dt : 0);
     const frame = this.frame;

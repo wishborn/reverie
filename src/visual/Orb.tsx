@@ -11,9 +11,10 @@ import type { Layer, Preset } from "./preset";
 import { ShaderWatchdog } from "./shader";
 import { protectExpressionOutput } from "./expression";
 import { protectPresetOutput } from "./warpField";
+import type { SceneAudioModulator } from "../audio/SceneAudioModulator";
 
-type Props = { source: RefObject<SignalSource>; preset: Preset; weights?: Record<string, number>; governor: QualityGovernor; safe: boolean; onTier: (tier: Tier) => void; performer: Performer; onShaderDiagnostic: (id: string, message: string) => void; onShaderDisable: (ids: string[]) => void; onExpressionStatus: (target: string, failed: boolean) => void };
-function LayerStack({ source, preset, weights, governor, safe, onTier, performer, onShaderDiagnostic, onShaderDisable, onExpressionStatus }: Props) {
+type Props = { source: RefObject<SignalSource>; preset: Preset; weights?: Record<string, number>; governor: QualityGovernor; safe: boolean; onTier: (tier: Tier) => void; performer: Performer; audioGraph: SceneAudioModulator; onShaderDiagnostic: (id: string, message: string) => void; onShaderDisable: (ids: string[]) => void; onExpressionStatus: (target: string, failed: boolean) => void };
+function LayerStack({ source, preset, weights, governor, safe, onTier, performer, audioGraph, onShaderDiagnostic, onShaderDisable, onExpressionStatus }: Props) {
   const { scene, camera, renderer, controls, canvas, onFrame } = useStage();
   const current = useRef(preset); current.current = preset;
   const currentWeights = useRef(weights); currentWeights.current = weights;
@@ -84,9 +85,10 @@ function LayerStack({ source, preset, weights, governor, safe, onTier, performer
       if (appliedTier !== governor.tier) applyQuality();
       const dt = Math.max(0, Math.min(0.1, frame));
       const signals = source.current.read(now);
-      if (previousPreset !== current.current) { previousPreset = current.current; mod.configure(current.current); }
+      if (previousPreset !== current.current) { previousPreset = current.current; mod.configure(current.current); audioGraph.configure(current.current); }
       if (previous !== current.current.layers) reconcile(current.current.layers);
       mod.evaluate(signals, dt, reduced.matches ? 0 : now);
+      audioGraph.evaluate(reduced.matches ? 0 : now, mod);
       if (performer.cut !== lastCut) {
         lastCut = performer.cut;
         camera.position.sub(controls.target).applyAxisAngle(cutAxis, Math.PI / 2).add(controls.target);
@@ -94,7 +96,7 @@ function LayerStack({ source, preset, weights, governor, safe, onTier, performer
       }
       controls.autoRotateSpeed = orbit.value;
       camera.position.sub(controls.target).setLength(distance.value).add(controls.target);
-      pipeline.update(current.current, signals, now, dt, reduced.matches, governor.settings, currentSafe.current, performer);
+      pipeline.update(current.current, signals, now, dt, reduced.matches, governor.settings, currentSafe.current || audioGraph.active, performer);
       for (const layer of layers) {
         const weight = currentWeights.current?.[layer.id] ?? 1;
         layer.runtime.setOpacity(weight);
@@ -108,7 +110,7 @@ function LayerStack({ source, preset, weights, governor, safe, onTier, performer
       controls.autoRotate = false;
       scene.background = previousBackground;
     };
-  }, [scene, camera, renderer, controls, canvas, onFrame, source, governor, onTier, performer, onShaderDiagnostic, onShaderDisable, onExpressionStatus]);
+  }, [scene, camera, renderer, controls, canvas, onFrame, source, governor, onTier, performer, audioGraph, onShaderDiagnostic, onShaderDisable, onExpressionStatus]);
   return null;
 }
 

@@ -3,6 +3,9 @@ import { MicroMcpServer, readUndoHistory, resetAllUndoStacks, onActivity } from 
 import { FIRST_LIGHT, parsePreset } from "../visual/preset";
 import { registerReverieBridge, snapshotChange, type Pending, type ReverieAdapter } from "./bridge";
 import type { JsonValue } from "@particle-academy/agent-integrations";
+import { registerAudioBridge } from "@particle-academy/agent-integrations/bridges/audio";
+import { SIGNALS, SIGNAL_COUNT } from "@particle-academy/fancy-audio/analysis";
+import { Modulator } from "@particle-academy/fancy-audio/modulate";
 
 function setup() {
   let scene = parsePreset(FIRST_LIGHT), pending: Pending | null = null, bpm = 110, holding = false;
@@ -93,6 +96,19 @@ describe("Reverie agent bridge", () => {
     expect((await call("agent_undo")).isError).toBeUndefined(); expect(scene().name).toBe("Proposed");
     await pending()!.accept(); clear(); expect(scene().name).toBe(FIRST_LIGHT.name);
     await call("reverie_stage_playlist", { ids: ["first"], start: true }); expect(pending()?.label).toContain("playlist");
+  });
+  it("requires a person's approval to undo or redo an accepted audio graph", async () => {
+    const { host, call, pending, clear } = setup();
+    const input = { state: { status: "idle", source: null, permission: "unknown", capturing: false, sharing: "off", mode: null, stopReason: null, error: null }, signals: new Float32Array(SIGNAL_COUNT), on: () => () => {} };
+    const modulator = new Modulator();
+    const audio = registerAudioBridge(host, { adapter: { input, signals: SIGNALS, modulator }, agent: { id: "test-agent" } });
+    const graph = { version: 1, nodes: [{ id: "c", type: "constant", value: .5 }], outputs: [{ name: "value", from: "c" }] };
+    await call("audio_replace_modulation", { graph }); expect(audio.confirm(audio.pending()!.id)).toBe(true);
+    await call("agent_undo"); expect(modulator.graph.outputs).toHaveLength(1); expect(pending()?.label).toContain("Undo");
+    await pending()!.accept(); clear(); expect(modulator.graph.outputs).toHaveLength(0);
+    await call("agent_redo"); expect(modulator.graph.outputs).toHaveLength(0); expect(pending()?.label).toContain("Redo");
+    await pending()!.accept(); expect(modulator.graph.outputs).toHaveLength(1);
+    audio.dispose();
   });
   it("returns only the adapter's explicit audio metadata, and scopes undo to the active agent", async () => {
     const { call } = setup(); const result = await call("reverie_get_state");

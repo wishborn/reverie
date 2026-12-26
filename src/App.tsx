@@ -1,9 +1,11 @@
 import { Component, useCallback, useEffect, useRef, useState, type ChangeEvent, type ReactNode } from "react";
-import { Button, Select, Slider } from "@particle-academy/react-fancy";
+import { Button, Select, Slider, Switch } from "@particle-academy/react-fancy";
 import { ControlPanel, TABS } from "./panel/ControlPanel";
 import { FakeSource } from "./audio/FakeSource";
 import { FileSource } from "./audio/FileSource";
 import { FancySource } from "./audio/FancySource";
+import { SharedAudio } from "./audio/SharedAudio";
+import { SceneAudioModulator } from "./audio/SceneAudioModulator";
 import { CaptureIndicator, useAudioAnalyser } from "@particle-academy/fancy-audio/react";
 import workletUrl from "@particle-academy/fancy-audio/worklet?url";
 import "@particle-academy/fancy-audio/styles.css";
@@ -46,6 +48,10 @@ export default function App() {
   const preferredRange: [number, number] = tempoRange === "slow" ? [60, 100] : tempoRange === "fast" ? [120, 180] : [60, 180];
   const audio = useAudioAnalyser({ source: null, options: { workletUrl, analysis: { preferredRange } } });
   const latestAudio = useRef(audio.input); latestAudio.current = audio.input;
+  const [sharedAudio] = useState(() => new SharedAudio(audio.input));
+  const [audioSharing, setAudioSharing] = useState(false);
+  useEffect(() => sharedAudio.on("state", () => setAudioSharing(sharedAudio.enabled)), [sharedAudio]);
+  useEffect(() => { sharedAudio.bind(audio.input); return () => sharedAudio.detach(); }, [audio.input, sharedAudio]);
   const source = useRef<SignalSource>(null!);
   if (!source.current) source.current = new FakeSource();
   const input = useRef<HTMLInputElement>(null);
@@ -98,6 +104,8 @@ export default function App() {
   const [playing, setPlaying] = useState(false);
   const [message, setMessage] = useState("");
   const [preset, setPreset] = useState(() => parsePreset(FIRST_LIGHT));
+  const currentPreset = useRef(preset); currentPreset.current = preset;
+  const [audioGraph] = useState(() => new SceneAudioModulator(() => latestAudio.current, () => currentPreset.current));
   const [shaderDiagnostics, setShaderDiagnostics] = useState<Record<string, string>>({});
   const [expressionErrors, setExpressionErrors] = useState<Record<string, boolean>>({});
   const onExpressionStatus = useCallback((target: string, failed: boolean) => setExpressionErrors(value => value[target] === failed ? value : { ...value, [target]: failed }), []);
@@ -208,6 +216,7 @@ export default function App() {
     serial.current++; source.current.dispose();
     const nextSource = next === "fake" ? new FakeSource(bpmValue.current) : next === "file" && selectedFile.current ? new FileSource(selectedFile.current, audio.input, fileElement.current ??= new Audio()) : new FancySource(audio.input);
     if (nextSource instanceof FancySource) { nextSource.setBpm(bpmValue.current); if (overrideTempo.current !== null) nextSource.setTempoOverride(overrideTempo.current); }
+    if (nextSource instanceof FileSource) nextSource.onEnded(() => { if (source.current === nextSource) { sharedAudio.setSharing(false, true); setPlaying(false); } });
     source.current = nextSource; setSourceRevision(value => value + 1);
     sourceMode.current = next; setKind(next); setPlaying(false); setFileName(next === "file" ? selectedFile.current?.name ?? "" : ""); setMessage("");
   }
@@ -224,7 +233,7 @@ export default function App() {
       if (overrideTempo.current !== null) next.setTempoOverride(overrideTempo.current);
       source.current = next; setSourceRevision(value => value + 1);
       setFileName(file.name); setMessage(""); setPlaying(false);
-      next.audio.addEventListener("ended", () => { if (serial.current === token) setPlaying(false); });
+      next.onEnded(() => { if (source.current === next) { sharedAudio.setSharing(false, true); setPlaying(false); } });
       await next.play();
       if (serial.current === token) setPlaying(true);
     } catch {
@@ -234,7 +243,7 @@ export default function App() {
   async function togglePlayback() {
     if (!(source.current instanceof FileSource)) return;
     const current = source.current, token = serial.current;
-    if (playing) { current.pause(); setPlaying(false); return; }
+    if (playing) { sharedAudio.setSharing(false, true); current.pause(); setPlaying(false); return; }
     try { await current.play(); if (serial.current === token) { setPlaying(true); setMessage(""); } }
     catch { if (serial.current === token) setMessage("Playback couldn't start. Check the file and try again."); }
   }
@@ -315,7 +324,7 @@ export default function App() {
         if (!(source.current instanceof FileSource)) throw new Error("No file is selected");
         const current = source.current, play = value as boolean; c.playing = play; setPlaying(play);
         if (play) void current.play().catch(() => { if (source.current === current) { controls.current.playing = false; setPlaying(false); setMessage("Playback couldn't start. Check the file and try again."); } });
-        else current.pause();
+        else { sharedAudio.setSharing(false, true); current.pause(); }
         break;
       }
       case "quality": c.qualityMode = value as QualityMode; changeMode(c.qualityMode); break;
@@ -409,7 +418,7 @@ export default function App() {
       performer.protect();
       if (action === "choose_file") { choose("file"); setTab("Audio"); changeOpen(true); input.current?.click(); }
       else if (action === "start_audio") { if (sourceMode.current === "fake") throw new Error("Choose an audio source first"); if (sourceMode.current === "file") { if (!(source.current instanceof FileSource)) throw new Error("Choose a file first"); if (!controls.current.playing) void togglePlayback(); } else startLive(); }
-      else if (action === "stop_audio") { if (source.current instanceof FileSource) { source.current.pause(); setPlaying(false); } else audio.input.stop(); }
+      else if (action === "stop_audio") { if (source.current instanceof FileSource) { sharedAudio.setSharing(false, true); source.current.pause(); setPlaying(false); } else audio.input.stop(); }
       else if (action === "import_preset") { setTab("Presets"); presetDeviceActions.current?.importPreset(); }
       else if (action === "import_milk") { setTab("Presets"); presetDeviceActions.current?.importMilk(); }
       else if (action === "export_preset") { setTab("Presets"); presetDeviceActions.current?.exportPreset(); }
@@ -424,24 +433,29 @@ export default function App() {
       else throw new Error("This browser action is unavailable");
     },
   };
-  const agent = useAgentSession(agentAdapter);
+  const agent = useAgentSession(agentAdapter, { input: sharedAudio, modulator: audioGraph });
   const hideUI = () => { setOpen(false); setUiHidden(true); };
   const performance = { mode: qualityMode, setMode: changeMode, tier, gpu, safe, setSafe, wake, fullscreen, toggleFullscreen, hideUI, install, performer, fader, midi, outputs, tap, clearTap, bpm, preset };
+  const captureControls = (audio.state.capturing || audio.state.status === "requesting" || audio.state.status === "needs-gesture" || audio.state.status === "running") && <>
+    {(audio.state.capturing || audio.state.status === "requesting" || audio.state.status === "needs-gesture" || (audio.state.status === "running" && audio.state.sharing !== "not-live")) && <CaptureIndicator state={audio.state} onStop={() => audio.input.stop()} onResume={audio.resume} onSharingChange={() => sharedAudio.setSharing(false, true)} />}
+    {audio.state.status === "running" && <Switch label="Let my agent hear" checked={audioSharing} onClick={event => { if ((event.target as HTMLElement).closest('button[role="switch"]')) sharedAudio.setSharing(!sharedAudio.enabled, event.nativeEvent.isTrusted); }} />}
+    {audioSharing && <p>Audio measurements are available to your connected agent.</p>}
+  </>;
   return <main ref={experience} className="experience" onClick={event => { if (uiHidden && !(event.target as HTMLElement).closest("button")) setUiHidden(false); }}>
-    {gpu.webgl2 ? <StageBoundary><Orb source={source} preset={preset} weights={player.weights} governor={governor} safe={safe || kind !== "fake"} onTier={setTier} performer={performer} onShaderDiagnostic={onShaderDiagnostic} onShaderDisable={onShaderDisable} onExpressionStatus={onExpressionStatus} /></StageBoundary> : <div className="stage-fallback" role="status">WebGL 2 is unavailable. Update your browser or enable hardware acceleration to view the visuals; the controls remain available.</div>}
+    {gpu.webgl2 ? <StageBoundary><Orb source={source} preset={preset} weights={player.weights} governor={governor} safe={safe || kind !== "fake"} onTier={setTier} performer={performer} audioGraph={audioGraph} onShaderDiagnostic={onShaderDiagnostic} onShaderDisable={onShaderDisable} onExpressionStatus={onExpressionStatus} /></StageBoundary> : <div className="stage-fallback" role="status">WebGL 2 is unavailable. Update your browser or enable hardware acceleration to view the visuals; the controls remain available.</div>}
     <div className="ambient-ring" aria-hidden="true" />
-    {(audio.state.capturing || audio.state.status === "requesting" || audio.state.status === "needs-gesture") && <CaptureIndicator className="capture-indicator" state={audio.state} onStop={() => audio.input.stop()} onResume={audio.resume} onSharingChange={audio.setLiveSharing} />}
+    {!open && captureControls && <div className="capture-indicator">{captureControls}</div>}
     <AgentHighlight event={agent.latest} container={experience} />
     <input ref={input} className="file-input" type="file" accept="audio/*" onChange={load} tabIndex={-1} aria-label="Choose an audio file" />
     <header className="masthead" hidden={uiHidden}><div className="mark" aria-hidden="true">✳</div><div><div className="brand">REVERIE</div><div className="eyebrow">A SPACE FOR SOUND</div></div></header>
     <button ref={launcher} className="controls-trigger" hidden={open || uiHidden} onClick={() => setOpen(true)} aria-label="Open controls" aria-expanded={open}>☰ <span>Controls</span></button>
     <div className="caption" hidden={uiHidden} aria-hidden="true"><span className="caption-line" /> <div><span className="caption-title">{preset.name.toUpperCase()}</span><span className="caption-sub">{kind === "fake" ? `SYNTHETIC PULSE · ${bpm} BPM` : kind === "file" ? fileName || "SELECT AN AUDIO FILE" : kind === "microphone" ? "MICROPHONE" : kind === "tab" ? "TAB AUDIO" : "STREAM"}</span></div></div>
     {appMessage && <div className="global-error" role="alert" hidden={uiHidden}>{appMessage} <button onClick={() => setAppMessage("")}>Dismiss</button></div>}
-    {agent.pending && (!open || tab !== "Agent") && <div className="agent-proposal-notice" role="status">Your agent has a proposal. <Button onClick={() => { setUiHidden(false); setTab("Agent"); setOpen(true); }}>Review proposal</Button></div>}
+    {(agent.pending || agent.audioPending) && !open && <div className="agent-proposal-notice" role="status">Your agent has a proposal. <Button onClick={() => { setUiHidden(false); setTab("Agent"); setOpen(true); }}>Review proposal</Button></div>}
     <div className="sr-only" role="status" aria-live="polite">Preset: {preset.name}. Source: {kind === "fake" ? `synthetic pulse, ${bpm} beats per minute` : kind === "file" ? fileName || "file, none selected" : kind}. Safe mode {safe ? "on" : "off"}.</div>
     <div className="safety-note" hidden={uiHidden}>{safe ? "SAFE MODE ON · LIMITED BRIGHTNESS" : kind !== "fake" ? "AUDIO FLASH LIMITER ON" : preset.alwaysLimit || preset.feedback.warpField ? "PRESET FLASH LIMITER ON" : preset.layers.some(layer => layer.type === "shader" && layer.enabled) ? "SHADER FLASH LIMITER ON" : preset.modulation.some(link => link.source === "expression") ? "EXPRESSION FLASH LIMITER ON" : "SAFE MODE OFF"}</div>
     {uiHidden && <button className="show-ui" onClick={() => setUiHidden(false)}>Show UI</button>}
-    <ControlPanel open={open} close={() => setOpen(false)} small={small} tab={tab} setTab={setTab} preset={preset} setPreset={setPreset} player={player} performance={performance} shaderDiagnostics={shaderDiagnostics} onShaderRetry={onShaderRetry} expressionErrors={expressionErrors} agent={<AgentSurface agent={agent} />} presetDeviceActions={presetDeviceActions} libraryRevision={libraryRevision} audio={<>
+    <ControlPanel open={open} close={() => setOpen(false)} small={small} tab={tab} setTab={setTab} preset={preset} setPreset={setPreset} capture={open && (captureControls || ((agent.pending || agent.audioPending) && tab !== "Agent")) ? <>{captureControls}{(agent.pending || agent.audioPending) && tab !== "Agent" && <div role="status">Your agent has a proposal. <Button onClick={() => setTab("Agent")}>Review proposal</Button></div>}</> : null} player={player} performance={performance} shaderDiagnostics={shaderDiagnostics} onShaderRetry={onShaderRetry} expressionErrors={expressionErrors} agent={<AgentSurface agent={agent} />} presetDeviceActions={presetDeviceActions} libraryRevision={libraryRevision} audio={<>
       <Select label="Sound source" list={[{value:"fake",label:"Synthetic pulse"},{value:"file",label:"File"},{value:"microphone",label:"Microphone"},{value:"tab",label:"Tab / system audio"},{value:"stream",label:"Stream URL"}]} value={kind} onValueChange={v => choose(v as typeof kind)} />
       <Select label="Expected tempo range" list={[{value:"wide",label:"60–180 BPM"},{value:"slow",label:"60–100 BPM"},{value:"fast",label:"120–180 BPM"}]} value={tempoRange} onValueChange={changeTempoRange} />
       {kind === "fake" ? <><Slider label="Tempo (BPM)" min={40} max={200} step={1} value={bpm} showValue onValueChange={tempo} /><p className="hint">A quiet rhythm, made for exploring.</p></> : kind === "file" ? <>
