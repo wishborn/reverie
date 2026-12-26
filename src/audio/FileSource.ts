@@ -13,6 +13,7 @@ export class FileSource extends SourceEvents {
   private lastKick = -Infinity; private lastSnare = -Infinity; private lastHat = -Infinity;
   private lastBeat = -Infinity; private silenceSince: number | null = null; private silent = false;
   private disposed = false;
+  private manualTempo: number | null = null; private manualOrigin: number | null = null; private manualBeat = -1;
 
   constructor(file: File) {
     super();
@@ -35,6 +36,18 @@ export class FileSource extends SourceEvents {
     await this.audio.play();
   }
   pause(): void { this.audio.pause(); }
+  setTempoOverride(bpm: number | null) {
+    this.manualTempo = bpm === null ? null : Math.max(40, Math.min(200, bpm));
+    this.manualOrigin = null; this.manualBeat = -1;
+    if (bpm === null) { this.signals.bpm = 0; this.signals.bpmConfidence = 0; this.lastBeat = -Infinity; }
+  }
+  /** A recording receives only the user-selected file's audio, not a generated soundtrack. */
+  recordingAudio(): { stream: MediaStream; release: () => void } {
+    if (this.disposed) throw new Error("The selected audio file is no longer available.");
+    const destination = this.context.createMediaStreamDestination();
+    this.analyser.connect(destination);
+    return { stream: destination.stream, release: () => { try { this.analyser.disconnect(destination); } catch { /* Source already disposed. */ } destination.stream.getTracks().forEach(track => track.stop()); } };
+  }
   read(time: number): Readonly<Signals> {
     const s = this.signals;
     if (this.disposed || !Number.isFinite(time)) return s;
@@ -63,12 +76,18 @@ export class FileSource extends SourceEvents {
       if (time - this.lastBeat > 0.32) {
         const interval = time - this.lastBeat;
         if (Number.isFinite(interval) && interval < 1.5) { s.bpm = Math.min(200, Math.max(40, 60 / interval)); s.bpmConfidence = 0.35; }
-        s.beat = 1; this.lastBeat = time; this.emitBeat();
+        this.lastBeat = time;
+        if (this.manualTempo === null) { s.beat = 1; this.emitBeat(); }
       }
     }
     if (dm > 0.12 && s.mid > 0.18 && time - this.lastSnare > 0.15) { s.snare = 1; this.lastSnare = time; this.emitOnset("snare"); }
     if (dh > 0.10 && s.treble > 0.14 && time - this.lastHat > 0.10) { s.hat = 1; this.lastHat = time; this.emitOnset("hat"); }
-    s.beatPhase = s.bpm && Number.isFinite(this.lastBeat) ? ((time - this.lastBeat) * s.bpm / 60) % 1 : 0;
+    if (this.manualTempo !== null) {
+      if (this.manualOrigin === null || time < this.manualOrigin) { this.manualOrigin = time; this.manualBeat = -1; }
+      const beats = (time - this.manualOrigin) * this.manualTempo / 60, step = Math.floor(beats);
+      if (step !== this.manualBeat) { this.manualBeat = step; s.beat = 1; this.emitBeat(); }
+      s.bpm = this.manualTempo; s.bpmConfidence = 1; s.beatPhase = beats - step;
+    } else s.beatPhase = s.bpm && Number.isFinite(this.lastBeat) ? ((time - this.lastBeat) * s.bpm / 60) % 1 : 0;
     if (s.level < 0.01) {
       if (this.silenceSince === null) this.silenceSince = time;
       if (!this.silent && time - this.silenceSince >= 2) { this.silent = true; this.emitSilence(); }

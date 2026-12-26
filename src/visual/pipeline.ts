@@ -4,6 +4,7 @@ import { RenderPass } from "three/addons/postprocessing/RenderPass.js";
 import { ShaderPass } from "three/addons/postprocessing/ShaderPass.js";
 import { UnrealBloomPass } from "three/addons/postprocessing/UnrealBloomPass.js";
 import { Pass, FullScreenQuad } from "three/addons/postprocessing/Pass.js";
+import type { Performer } from "../perform/performer";
 import type { QualityTier } from "./quality";
 import type { ModulationEvaluator } from "./modulation";
 import type { Preset } from "./preset";
@@ -84,6 +85,55 @@ class FeedbackPass extends Pass {
     this.quad.render(renderer);
   }
   dispose() { this.material.dispose(); this.quad.dispose(); }
+}
+
+const performanceShader = `
+  varying vec2 vUv; uniform sampler2D tDiffuse, tFrozen;
+  uniform float uFreeze, uBlackout, uFlash, uBurst, uStrobe;
+  void main() {
+    vec3 base = mix(texture2D(tDiffuse,vUv).rgb, texture2D(tFrozen,vUv).rgb, uFreeze);
+    vec3 burst = mix(base, base.bgr * vec3(1.1,0.85,1.2), uBurst * 0.65);
+    vec3 lit = clamp(burst + (1.0-burst) * (uFlash * 0.18 + uStrobe * 0.20), 0.0, 1.0);
+    gl_FragColor = vec4(lit * (1.0-uBlackout), 1.0);
+  }
+`;
+
+/** Freeze captures one frame; the other pads still apply to that held image. */
+class PerformancePass extends Pass {
+  private material = shader(performanceShader, { tDiffuse: { value: null }, tFrozen: { value: null }, uFreeze: { value: 0 }, uBlackout: { value: 0 }, uFlash: { value: 0 }, uBurst: { value: 0 }, uStrobe: { value: 0 } });
+  private copy = shader(copyLinear, { tDiffuse: { value: null } });
+  private quad = new FullScreenQuad(this.material);
+  private frozen: any = null; private wasFrozen = false; private freeze = false;
+  constructor(private history: History) { super(); }
+  configure(p: Performer, time: number, safe: boolean) {
+    this.freeze = p.freeze || p.hold;
+    const u = this.material.uniforms;
+    u.uBlackout.value = p.blackout ? 1 : 0;
+    u.uFlash.value = Math.exp(-Math.max(0, time - p.flashAt) * 2.5);
+    u.uBurst.value = Math.exp(-Math.max(0, time - p.burstAt) * 1.5);
+    // Two full cycles per second, and never enabled in safe mode.
+    u.uStrobe.value = p.strobe && !safe && Math.floor(time * 4) % 2 === 0 ? 1 : 0;
+  }
+  render(renderer: any, writeBuffer: any, readBuffer: any) {
+    if (this.freeze && (!this.frozen || this.frozen.width !== this.history.read.width || this.frozen.height !== this.history.read.height)) {
+      const previous = this.frozen;
+      this.frozen = new THREE.WebGLRenderTarget(this.history.read.width, this.history.read.height, { depthBuffer: false, type: this.history.read.texture.type });
+      this.copy.uniforms.tDiffuse.value = (previous ?? this.history.read).texture;
+      this.quad.material = this.copy; renderer.setRenderTarget(this.frozen); this.quad.render(renderer);
+      previous?.dispose();
+    }
+    if (this.freeze && !this.wasFrozen) {
+      this.copy.uniforms.tDiffuse.value = this.history.read.texture;
+      this.quad.material = this.copy; renderer.setRenderTarget(this.frozen); this.quad.render(renderer);
+    }
+    this.wasFrozen = this.freeze;
+    this.material.uniforms.tDiffuse.value = readBuffer.texture;
+    this.material.uniforms.tFrozen.value = (this.frozen ?? this.history.read).texture;
+    this.material.uniforms.uFreeze.value = this.freeze ? 1 : 0;
+    this.quad.material = this.material;
+    renderer.setRenderTarget(this.renderToScreen ? null : writeBuffer); this.quad.render(renderer);
+  }
+  dispose() { this.frozen?.dispose(); this.material.dispose(); this.copy.dispose(); this.quad.dispose(); }
 }
 
 class History {
@@ -173,6 +223,7 @@ export function createPipeline(renderer: any, scene: any, camera: any, preset: P
   }
   const kaleido = new ShaderPass({ uniforms: { tDiffuse: { value: null }, uSegments: { value: kaleidoConfig.params.segments }, uTurn: { value: 0 } }, vertexShader, fragmentShader: kaleidoShader });
   for (const effect of preset.post) composer.addPass(effect.type === "bloom" ? bloom : kaleido);
+  const performance = new PerformancePass(history); composer.addPass(performance);
   const safety = new SafeOutputPass(history); composer.addPass(safety);
   const size = new THREE.Vector2(); let width = 0, height = 0, active = false, delta = 1 / 60;
   let firstEffect = preset.post[0].type;
@@ -183,14 +234,14 @@ export function createPipeline(renderer: any, scene: any, camera: any, preset: P
   }
   renderer.render = renderHook;
   return {
-    update(current: Preset, signals: Readonly<Signals>, time: number, dt: number, reduced: boolean, quality: QualityTier, safe: boolean) {
+    update(current: Preset, signals: Readonly<Signals>, time: number, dt: number, reduced: boolean, quality: QualityTier, safe: boolean, performer: Performer) {
       delta = Math.max(0, Math.min(dt, 0.1));
       renderer.getDrawingBufferSize(size);
       if (size.x !== width || size.y !== height) {
         width = size.x; height = size.y;
         composer.setSize(width, height); history.resize(renderer, width, height);
       }
-      feedback.configure(current, delta, reduced, mod); safety.configure(delta, safe);
+      feedback.configure(current, delta, reduced, mod); performance.configure(performer, time, safe); safety.configure(delta, safe || performer.limited());
       if (current.post[0].type !== firstEffect) {
         firstEffect = current.post[0].type;
         composer.passes.splice(2, 2, firstEffect === "bloom" ? bloom : kaleido, firstEffect === "bloom" ? kaleido : bloom);
@@ -202,7 +253,7 @@ export function createPipeline(renderer: any, scene: any, camera: any, preset: P
     },
     dispose() {
       if (renderer.render === renderHook) renderer.render = originalRender;
-      composer.dispose(); feedback.dispose(); safety.dispose(); bloom.dispose(); kaleido.dispose(); history.dispose();
+      composer.dispose(); feedback.dispose(); performance.dispose(); safety.dispose(); bloom.dispose(); kaleido.dispose(); history.dispose();
     },
   };
 }
