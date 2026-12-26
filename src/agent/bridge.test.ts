@@ -97,6 +97,13 @@ describe("Reverie agent bridge", () => {
     await pending()!.accept(); clear(); expect(scene().name).toBe(FIRST_LIGHT.name);
     await call("reverie_stage_playlist", { ids: ["first"], start: true }); expect(pending()?.label).toContain("playlist");
   });
+  it("stages surprise composition for the person instead of applying it immediately", async () => {
+    const { call, scene, pending } = setup(); const before = structuredClone(scene());
+    expect((await call("reverie_stage_variation", { amount: .5, mode: "surprise" })).isError).toBeUndefined();
+    expect(scene()).toEqual(before); expect(pending()).not.toBeNull();
+    await pending()!.accept(); expect(scene().alwaysLimit).toBe(true);
+    expect(scene().layers.some(layer => layer.type !== "geometry" && layer.type !== "particles" && layer.type !== "spectrum" && layer.type !== "shader")).toBe(true);
+  });
   it("requires a person's approval to undo or redo an accepted audio graph", async () => {
     const { host, call, pending, clear } = setup();
     const input = { state: { status: "idle", source: null, permission: "unknown", capturing: false, sharing: "off", mode: null, stopReason: null, error: null }, signals: new Float32Array(SIGNAL_COUNT), on: () => () => {} };

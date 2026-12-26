@@ -2,7 +2,7 @@ import { emitActivity, ensureUndoToolsRegistered, pushUndoEntry, readUndoHistory
 import { defaultLink, parameters, setParameter, type ModulationEntry } from "../visual/modulation";
 import { parsePreset, type Layer, type Preset } from "../visual/preset";
 import { validateShaderSource } from "../visual/shader";
-import { vary } from "../presets/starters";
+import { compose, vary } from "../presets/starters";
 
 export type Change = { undo: () => void | Promise<void>; redo: () => void | Promise<void>; before?: unknown; snapshot?: unknown; coalesce?: (next: Change) => boolean };
 export type Pending = { label: string; accept: () => Promise<void> };
@@ -261,8 +261,9 @@ export function registerReverieBridge(host: ToolHost, { adapter, agent }: { adap
     const id = text(args.id, "id", 200), choice = (await adapter.listPresets()).find(p => p.id === id); if (!choice) throw new Error("Unknown preset");
     const next = validateScene(choice.preset); adapter.stage({ label: `Load ${next.name}`, accept: async () => { const before = parsePreset(adapter.getScene()); adapter.setScene(next); undo.finish(); undo.record("reverie_stage_preset", "scene", undefined, sceneChange(before, next)); undo.finish(); } }); return ok({ staged: true });
   });
-  register("reverie_stage_variation", "Propose a mutation of the scene that respects locked parameters; the person must accept.", { amount: { type: "number", minimum: 0, maximum: 1 } }, ["amount"], args => {
-    const amount = number(args.amount, "amount", 0, 1), next = validateScene(vary(adapter.getScene(), amount));
+  register("reverie_stage_variation", "Propose a mutation or a surprise scene composition that respects locked parameters; the person must accept.", { amount: { type: "number", minimum: 0, maximum: 1 }, mode: { type: "string", enum: ["mutate", "surprise"] } }, ["amount"], args => {
+    if (args.mode !== undefined && args.mode !== "mutate" && args.mode !== "surprise") throw new Error("Invalid variation mode");
+    const amount = number(args.amount, "amount", 0, 1), next = validateScene(args.mode === "surprise" ? compose(adapter.getScene()) : vary(adapter.getScene(), amount));
     adapter.stage({ label: `Apply variation of ${next.name}`, accept: async () => { const before = parsePreset(adapter.getScene()); adapter.setScene(next); undo.finish(); undo.record("reverie_stage_variation", "scene", undefined, sceneChange(before, next)); undo.finish(); } }); return ok({ staged: true });
   });
   register("reverie_stage_playlist", "Propose replacing or starting a playlist of preset ids; the person must accept.", { ids: { type: "array", items: stringSchema, maxItems: 100 }, start: { type: "boolean" } }, ["ids", "start"], async args => {

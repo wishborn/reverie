@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type ChangeEvent, type RefObject } from "react";
 import { Accordion, Button, Input, Select, Slider } from "@particle-academy/react-fancy";
 import { parsePreset, type Preset } from "../visual/preset";
-import { STARTERS, vary } from "../presets/starters";
+import { compose, STARTERS, vary } from "../presets/starters";
 import { deleteSaved, listSaved, newSaved, putSaved, type SavedPreset } from "../presets/store";
 import { encodePreset, shareUrl } from "../presets/share";
 import { captureThumbnail } from "../presets/thumbnail";
@@ -58,7 +58,7 @@ export function PresetsPanel({ preset, player, deviceActions, libraryRevision = 
     const selected = player.playlist.some(item => item.id === entry.id);
     return <article className="preset-card" key={entry.id}>
       {thumbnail ? <img className="preset-thumb" src={thumbnail} alt="" /> : <div className="preset-thumb preset-swatch" aria-hidden="true" style={{ background: `radial-gradient(circle at center, hsl(${entry.preset.colour.hue * 360} 75% 55%), #080919 70%)` }} />}
-      <div className="preset-info"><strong>{entry.preset.name}</strong><span>{entry.preset.tags.join(" · ")}</span></div>
+      <div className="preset-info"><strong>{entry.preset.name}</strong><span>{entry.preset.layers.filter(layer => layer.enabled).map(layer => layer.type).join(" · ") || "No active layers"}</span><span>{entry.preset.tags.join(" · ")}</span></div>
       <div className="preset-actions">
         <Button onClick={() => player.load(entry.preset)}>Play {entry.preset.name}</Button>
         <Button aria-pressed={selected} onClick={() => player.toggleEntry(entry)}>{selected ? "Remove from playlist" : "Add to playlist"}</Button>
@@ -76,7 +76,7 @@ export function PresetsPanel({ preset, player, deviceActions, libraryRevision = 
     <p className="hint">Save a look on this device, or share it without a server.</p>
     <Input label="Name for save or rename" value={name} onValueChange={setName} maxLength={100} placeholder={preset.name} />
     <Input label="Tags for save or retag (comma separated)" value={tags} onValueChange={value => { setTags(value); setTagsEdited(true); }} maxLength={400} />
-    <div className="preset-actions"><Button onClick={() => run(save)}>Save current look</Button><Button onClick={() => player.load(vary(preset, .5))}>Surprise me</Button><Button onClick={() => player.load(vary(preset, .08))}>Mutate</Button></div>
+    <div className="preset-actions"><Button onClick={() => run(save)}>Save current look</Button><Button onClick={() => player.load(compose(preset))}>Surprise me</Button><Button onClick={() => player.load(vary(preset, .08))}>Mutate</Button></div>
     <div className="preset-actions"><Button onClick={() => run(() => exportPreset(preset))}>Export current</Button><Button onClick={() => input.current?.click()}>Import .reverie.json</Button><Button onClick={() => milkInput.current?.click()}>Import .milk</Button><Button onClick={() => run(share)}>Share current</Button></div>
     <input ref={input} className="file-input" type="file" accept=".json,application/json" onChange={importFile} tabIndex={-1} aria-label="Import preset file" />
     <input ref={milkInput} className="file-input" type="file" accept=".milk" tabIndex={-1} aria-label="Import MilkDrop preset" onChange={event => { const file = event.currentTarget.files?.[0]; event.currentTarget.value = ""; if (file) void run(() => importMilkFile(file)); }} />

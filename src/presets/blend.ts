@@ -40,6 +40,15 @@ export function blendPresets(from: Preset, to: Preset, progress: number): BlendF
     }
   }
   for (const old of source.values()) { result.layers.unshift(structuredClone(old)); weights[old.id] = old.enabled ? 1 - t : 0; }
+  // A transition can temporarily contain both scenes. Keep all incoming layers
+  // and only as many outgoing layers as the preset/renderer limit allows.
+  if (result.layers.length > 12) {
+    const incoming = new Set(to.layers.map(layer => layer.id));
+    const outgoing = result.layers.filter(layer => !incoming.has(layer.id));
+    const capacity = 12 - to.layers.length;
+    const keep = new Set((capacity > 0 ? outgoing.slice(-capacity) : []).map(layer => layer.id));
+    result.layers = result.layers.filter(layer => incoming.has(layer.id) || keep.has(layer.id));
+  }
   for (const key of ["radius", "orbitSpeed"] as const) result.camera[key] = lerp(from.camera[key], to.camera[key], t);
   for (const key of ["hue", "saturation", "lightness"] as const) result.colour[key] = lerp(from.colour[key], to.colour[key], t);
   for (const key of ["zoom", "rotate", "swirl", "decay", "offsetX", "offsetY", "centerX", "centerY"] as const) result.feedback[key] = lerp(from.feedback[key], to.feedback[key], t);
