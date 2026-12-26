@@ -24,6 +24,17 @@ describe("preset migration and sharing", () => {
     expect(await decodePreset(encoded)).toEqual(preset);
     await expect(decodePreset("?invalid")).rejects.toThrow(/link/);
   });
+  it("round-trips expressions in preset JSON and links, rejecting invalid saved expressions", async () => {
+    const preset = structuredClone(FIRST_LIGHT);
+    preset.modulation = [{ target: "colour.hue", source: "expression", expression: "beat > .8 ? 1 : .2", amount: 1, curve: "linear", min: 0, max: 1, smooth: 0 }];
+    expect(parsePreset(JSON.parse(JSON.stringify(preset)))).toEqual(preset);
+    expect(await decodePreset(await encodePreset(preset))).toEqual(preset);
+    const bad = structuredClone(preset); bad.modulation[0].expression = "constructor";
+    await expect(encodePreset(bad)).rejects.toThrow(/expression/);
+    const compressed = await new Response(new Blob([JSON.stringify(bad)]).stream().pipeThrough(new CompressionStream("deflate"))).arrayBuffer();
+    const untrusted = Buffer.from(compressed).toString("base64url");
+    await expect(decodePreset(untrusted)).rejects.toThrow(/expression/);
+  });
 });
 describe("preset changes", () => {
   it("interpolates numbers and cross-dissolves layers with exact endpoints", () => {
@@ -49,6 +60,14 @@ describe("preset changes", () => {
     from.modulation = [{ target: "colour.hue", source: "bass", amount: .8, curve: "linear", min: 0, max: 1, smooth: .1 }];
     to.modulation = [{ ...from.modulation[0], amount: .2 }];
     expect(blendPresets(from, to, .5).preset.modulation[0].amount).toBeCloseTo(.5);
+  });
+  it("crossfades different expressions rather than replacing them at the start", () => {
+    const from = structuredClone(FIRST_LIGHT), to = structuredClone(FIRST_LIGHT);
+    from.modulation = [{ target: "colour.hue", source: "expression", expression: "bass", amount: 1, curve: "linear", min: 0, max: 1, smooth: 0 }];
+    to.modulation = [{ ...from.modulation[0], expression: "treble" }];
+    const links = blendPresets(from, to, .25).preset.modulation;
+    expect(links.find(link => link.expression === "bass")?.amount).toBe(.75);
+    expect(links.find(link => link.expression === "treble")?.amount).toBe(.25);
   });
   it("cross-dissolves different shader sources with the same layer id", () => {
     const from = structuredClone(FIRST_LIGHT), to = structuredClone(FIRST_LIGHT);

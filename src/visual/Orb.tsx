@@ -9,9 +9,10 @@ import type { QualityGovernor, Tier } from "./quality";
 import { ModulationEvaluator } from "./modulation";
 import type { Layer, Preset } from "./preset";
 import { ShaderWatchdog } from "./shader";
+import { protectExpressionOutput } from "./expression";
 
-type Props = { source: RefObject<SignalSource>; preset: Preset; weights?: Record<string, number>; governor: QualityGovernor; safe: boolean; onTier: (tier: Tier) => void; performer: Performer; onShaderDiagnostic: (id: string, message: string) => void; onShaderDisable: (ids: string[]) => void };
-function LayerStack({ source, preset, weights, governor, safe, onTier, performer, onShaderDiagnostic, onShaderDisable }: Props) {
+type Props = { source: RefObject<SignalSource>; preset: Preset; weights?: Record<string, number>; governor: QualityGovernor; safe: boolean; onTier: (tier: Tier) => void; performer: Performer; onShaderDiagnostic: (id: string, message: string) => void; onShaderDisable: (ids: string[]) => void; onExpressionStatus: (target: string, failed: boolean) => void };
+function LayerStack({ source, preset, weights, governor, safe, onTier, performer, onShaderDiagnostic, onShaderDisable, onExpressionStatus }: Props) {
   const { scene, camera, renderer, controls, canvas, onFrame } = useStage();
   const current = useRef(preset); current.current = preset;
   const currentWeights = useRef(weights); currentWeights.current = weights;
@@ -31,7 +32,7 @@ function LayerStack({ source, preset, weights, governor, safe, onTier, performer
       onTier(governor.tier);
     }
     applyQuality();
-    const mod = new ModulationEvaluator(); mod.configure(current.current);
+    const mod = new ModulationEvaluator(onExpressionStatus); mod.configure(current.current);
     const pipeline = createPipeline(renderer, scene, camera, current.current, mod);
     const env = { renderer, feedback: pipeline.feedbackTexture, diagnostic: onShaderDiagnostic };
     const watchdog = new ShaderWatchdog();
@@ -67,6 +68,7 @@ function LayerStack({ source, preset, weights, governor, safe, onTier, performer
       if (document.hidden) { governor.reset(); watchdog.reset(); return; }
       governor.observe(frame * 1000);
       const hasShader = current.current.layers.some(layer => layer.type === "shader" && layer.enabled && !suppressed.has(layer.id));
+      protectExpressionOutput(current.current.modulation, performer);
       if (hasShader) {
         performer.protect();
         const decision = watchdog.observe(frame * 1000, governor.tier, governor.targetFps);
@@ -82,7 +84,7 @@ function LayerStack({ source, preset, weights, governor, safe, onTier, performer
       const signals = source.current.read(now);
       if (previousPreset !== current.current) { previousPreset = current.current; mod.configure(current.current); }
       if (previous !== current.current.layers) reconcile(current.current.layers);
-      mod.evaluate(signals, dt);
+      mod.evaluate(signals, dt, reduced.matches ? 0 : now);
       if (performer.cut !== lastCut) {
         lastCut = performer.cut;
         camera.position.sub(controls.target).applyAxisAngle(cutAxis, Math.PI / 2).add(controls.target);
@@ -104,7 +106,7 @@ function LayerStack({ source, preset, weights, governor, safe, onTier, performer
       controls.autoRotate = false;
       scene.background = previousBackground;
     };
-  }, [scene, camera, renderer, controls, canvas, onFrame, source, governor, onTier, performer, onShaderDiagnostic, onShaderDisable]);
+  }, [scene, camera, renderer, controls, canvas, onFrame, source, governor, onTier, performer, onShaderDiagnostic, onShaderDisable, onExpressionStatus]);
   return null;
 }
 

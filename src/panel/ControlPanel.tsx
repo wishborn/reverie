@@ -10,12 +10,13 @@ import { ShaderEditor } from "./ShaderEditor";
 import { SHADER_LOOKS } from "../visual/shaderSources";
 
 export const TABS = ["Audio", "Layers", "Camera", "Colour", "Effects", "Modulation", "Presets", "Performance"];
-export function ControlPanel({ open, close, small, tab, setTab, preset, setPreset, audio, player, performance, shaderDiagnostics, onShaderRetry }: {
+export function ControlPanel({ open, close, small, tab, setTab, preset, setPreset, audio, player, performance, shaderDiagnostics, onShaderRetry, expressionErrors }: {
   open: boolean; close: () => void; small: boolean; tab: string; setTab: (v: string) => void;
   preset: Preset; setPreset: React.Dispatch<React.SetStateAction<Preset>>; audio: ReactNode; player: PresetPlayer;
   performance: PerformanceProps;
   shaderDiagnostics: Record<string, string>;
   onShaderRetry: (id: string) => void;
+  expressionErrors: Record<string, boolean>;
 }) {
   const descriptors = parameters(preset);
   function updateLink(target: string, changes: Partial<ModulationEntry>) {
@@ -29,7 +30,7 @@ export function ControlPanel({ open, close, small, tab, setTab, preset, setPrese
     });
   }
   const controls = (group: string) => descriptors.filter(p => p.group === group).map(p =>
-    <ParameterControl key={p.target} parameter={p} preset={preset} setValue={(target, number) => setPreset(value => setParameter(value, target, number))} setLink={updateLink} setLock={target => setPreset(value => ({ ...value, locks: value.locks.includes(target) ? value.locks.filter(lock => lock !== target) : [...value.locks, target] }))} />);
+    <ParameterControl key={p.target} parameter={p} preset={preset} expressionFailed={!!expressionErrors[p.target]} setValue={(target, number) => setPreset(value => setParameter(value, target, number))} setLink={updateLink} setLock={target => setPreset(value => ({ ...value, locks: value.locks.includes(target) ? value.locks.filter(lock => lock !== target) : [...value.locks, target] }))} />);
   function toggleLayer(id: string) {
     setPreset(value => ({ ...value, layers: value.layers.map(layer => layer.id === id ? { ...layer, enabled: !layer.enabled } as Layer : layer) }));
   }

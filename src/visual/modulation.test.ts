@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { FIRST_LIGHT, parsePreset } from "./preset";
 import { defaultLink, ModulationEvaluator, parameters, setParameter } from "./modulation";
 import type { Signals } from "../audio/SignalSource";
@@ -45,5 +45,23 @@ describe("modulation", () => {
     expect(updated.feedback.tint).toBe("#00a4ff");
     expect(FIRST_LIGHT.feedback.tint).toBe("#b8a4ff");
     expect(setParameter(FIRST_LIGHT, "layers.orb.params.detail", 500).layers[0].params).toHaveProperty("detail", 32);
+  });
+  it("applies expressions directly, clamps output and falls back for non-finite results", () => {
+    const expression = evaluator({ source: "expression", expression: "bass + sin(time)", amount: 1, smooth: 0 });
+    expression.mod.evaluate(signals, 1 / 60, Math.PI / 2); expect(expression.binding.value).toBe(1);
+    expression.mod.evaluate(signals, 1 / 60, 0); expect(expression.binding.value).toBe(.5);
+    const broken = evaluator({ source: "expression", expression: "1 / (bass - .5)", min: .8, amount: 1 });
+    broken.mod.evaluate(signals, 1 / 60); expect(broken.binding.value).toBe(descriptor.value);
+    expect(() => parsePreset({ ...broken.preset, modulation: [{ ...broken.preset.modulation[0], expression: "constructor" }] })).toThrow(/expression/);
+    expect(() => parsePreset({ ...broken.preset, modulation: [{ ...broken.preset.modulation[0], expression: undefined }] })).toThrow(/expression/);
+  });
+  it("reports numerical errors only on changes and recovers the live value", () => {
+    const preset = structuredClone(FIRST_LIGHT), report = vi.fn();
+    preset.modulation = [{ ...defaultLink(descriptor), source: "expression", expression: "1 / (bass - .5)", amount: 1 }];
+    const mod = new ModulationEvaluator(report); mod.configure(parsePreset(preset));
+    mod.evaluate(signals, .01); mod.evaluate(signals, .01);
+    expect(report).toHaveBeenCalledTimes(1); expect(report).toHaveBeenLastCalledWith(target, true);
+    mod.evaluate({ ...signals, bass: 1 }, .01);
+    expect(report).toHaveBeenLastCalledWith(target, false); expect(mod.bind(target).value).toBe(1);
   });
 });
