@@ -6,8 +6,8 @@ import type { Performer } from "../perform/performer";
 
 const clamp = (value: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, value));
 const finite = (value: number, fallback: number) => Number.isFinite(value) ? value : fallback;
-export function protectPresetOutput(preset: Pick<Preset, "alwaysLimit" | "feedback">, performer: Pick<Performer, "protect">) {
-  if (preset.alwaysLimit || preset.feedback.warpField) performer.protect();
+export function protectPresetOutput(preset: Pick<Preset, "alwaysLimit" | "feedback"> & Partial<Pick<Preset, "modulation">>, performer: Pick<Performer, "protect">) {
+  if (preset.alwaysLimit || preset.feedback.warpField || preset.feedback.warpAxes || preset.modulation?.some(link => link.target.startsWith("feedback.warpAxes.") && link.source !== "none")) performer.protect();
 }
 
 /** A bounded 8×8 displacement mesh. Expressions and buffers are reused across frames. */

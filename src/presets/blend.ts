@@ -1,4 +1,4 @@
-import type { Preset } from "../visual/preset";
+import { DEFAULT_TRANSFORM, DEFAULT_WARP_AXES, type AxisTransform, type Preset, type WarpAxes } from "../visual/preset";
 import { parameters } from "../visual/modulation";
 const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
 const mixHex = (a: string, b: string, t: number) => "#" + [1,3,5].map(i => Math.round(lerp(parseInt(a.slice(i,i+2),16), parseInt(b.slice(i,i+2),16),t)).toString(16).padStart(2,"0")).join("");
@@ -22,6 +22,10 @@ export function blendPresets(from: Preset, to: Preset, progress: number): BlendF
       const params = layer.params as unknown as Record<string, number>;
       const a = old.params as unknown as Record<string, number>;
       for (const key of Object.keys(params)) { const v = lerp(a[key], params[key], t); params[key] = ["detail", "count", "bars"].includes(key) ? Math.round(v) : v; }
+      if (layer.type !== "shader" && (old.transform || layer.transform)) {
+        const sourceTransform = old.transform ?? DEFAULT_TRANSFORM, destTransform = layer.transform ?? DEFAULT_TRANSFORM;
+        layer.transform = Object.fromEntries((Object.keys(DEFAULT_TRANSFORM) as (keyof AxisTransform)[]).map(key => [key, lerp(sourceTransform[key], destTransform[key], t)])) as AxisTransform;
+      }
       result.layers.push(layer); weights[layer.id] = lerp(old.enabled ? 1 : 0, target.enabled ? 1 : 0, t);
     } else {
       const layer = structuredClone(target); result.layers.push(layer); weights[layer.id] = target.enabled ? t : 0;
@@ -39,6 +43,10 @@ export function blendPresets(from: Preset, to: Preset, progress: number): BlendF
   for (const key of ["radius", "orbitSpeed"] as const) result.camera[key] = lerp(from.camera[key], to.camera[key], t);
   for (const key of ["hue", "saturation", "lightness"] as const) result.colour[key] = lerp(from.colour[key], to.colour[key], t);
   for (const key of ["zoom", "rotate", "swirl", "decay", "offsetX", "offsetY", "centerX", "centerY"] as const) result.feedback[key] = lerp(from.feedback[key], to.feedback[key], t);
+  if (from.feedback.warpAxes || to.feedback.warpAxes) {
+    const a = from.feedback.warpAxes ?? DEFAULT_WARP_AXES, b = to.feedback.warpAxes ?? DEFAULT_WARP_AXES;
+    result.feedback.warpAxes = Object.fromEntries((Object.keys(DEFAULT_WARP_AXES) as (keyof WarpAxes)[]).map(key => [key, lerp(a[key], b[key], t)])) as WarpAxes;
+  }
   result.feedback.tint = mixHex(from.feedback.tint, to.feedback.tint, t);
   result.feedback.decay = lerp(from.feedback.enabled ? from.feedback.decay : 0, to.feedback.enabled ? to.feedback.decay : 0, t);
   result.feedback.enabled = from.feedback.enabled || to.feedback.enabled;

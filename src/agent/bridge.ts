@@ -222,7 +222,7 @@ export function registerReverieBridge(host: ToolHost, { adapter, agent }: { adap
     const id = target(args.target), locked = bool(args.locked, "locked");
     return mutate("reverie_set_lock", id, undefined, scene => { if (!parameters(scene).some(p => p.target === id)) throw new Error("Unknown parameter"); scene.locks = scene.locks.filter(v => v !== id); if (locked) scene.locks.push(id); return scene; });
   });
-  register("reverie_add_layer", "Add a validated geometry, particles, spectrum or shader layer. Shader source must compile and meet limits.", { layer: { type: "object" } }, ["layer"], args => mutate("reverie_add_layer", "layers", undefined, scene => { scene.layers.push(clone(args.layer) as unknown as Layer); return scene; }, true));
+  register("reverie_add_layer", "Add a validated layer, including fountain, ribbons, tunnel, terrain, grid, oscilloscope, lissajous, starfield, branching, cellular, advection or glyphs. Shader source must compile and meet limits.", { layer: { type: "object" } }, ["layer"], args => mutate("reverie_add_layer", "layers", undefined, scene => { scene.layers.push(clone(args.layer) as unknown as Layer); return scene; }, true));
   register("reverie_remove_layer", "Remove a layer and its modulation and locks.", { id: stringSchema }, ["id"], args => {
     const id = text(args.id, "id", 64);
     return mutate("reverie_remove_layer", "layers", undefined, scene => { if (!scene.layers.some(l => l.id === id)) throw new Error("Unknown layer"); scene.layers = scene.layers.filter(l => l.id !== id); scene.modulation = scene.modulation.filter(m => !m.target.startsWith(`layers.${id}.`)); scene.locks = scene.locks.filter(k => !k.startsWith(`layers.${id}.`)); return scene; });
