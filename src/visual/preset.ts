@@ -2,18 +2,27 @@ import { parameters, validateModulation, type ModulationEntry } from "./modulati
 import { validateShaderSource } from "./shader";
 import { compileWarpExpression } from "./expression";
 export type WarpField = { dx: string; dy: string; zoom: string; rot: string };
+export type WarpAxes = { zoomX: number; zoomY: number; swirlX: number; swirlY: number; rippleX: number; rippleY: number; tileX: number; tileY: number; foldX: number; foldY: number };
+export const DEFAULT_WARP_AXES: WarpAxes = { zoomX: 1, zoomY: 1, swirlX: 0, swirlY: 0, rippleX: 0, rippleY: 0, tileX: 1, tileY: 1, foldX: 0, foldY: 0 };
 export type Blend = "normal" | "add";
-export type Layer =
+export const PROCEDURAL_TYPES = ["fountain", "ribbons", "tunnel", "terrain", "grid", "oscilloscope", "lissajous", "starfield", "branching", "cellular", "advection", "glyphs"] as const;
+export type ProceduralType = typeof PROCEDURAL_TYPES[number];
+export type AxisTransform = { scaleX: number; scaleY: number; scaleZ: number; shearX: number; shearY: number; shearZ: number; rotateX: number; rotateY: number; rotateZ: number; twistX: number; twistY: number; twistZ: number; waveX: number; waveY: number; waveZ: number };
+export const DEFAULT_TRANSFORM: AxisTransform = { scaleX: 1, scaleY: 1, scaleZ: 1, shearX: 0, shearY: 0, shearZ: 0, rotateX: 0, rotateY: 0, rotateZ: 0, twistX: 0, twistY: 0, twistZ: 0, waveX: 0, waveY: 0, waveZ: 0 };
+export type ProceduralLayer = { id: string; type: ProceduralType; enabled: boolean; blend: Blend; params: { count: number; size: number; speed: number; spread: number; react: number } };
+export type Layer = (
   | { id: string; type: "geometry"; enabled: boolean; blend: Blend; params: { detail: number; bass: number; pulse: number } }
   | { id: string; type: "particles"; enabled: boolean; blend: Blend; params: { count: number; size: number; speed: number } }
   | { id: string; type: "spectrum"; enabled: boolean; blend: Blend; tintFromFeedback?: boolean; params: { bars: number; radius: number; opacity: number } }
-  | { id: string; type: "shader"; enabled: boolean; blend: Blend; source: string; params: { intensity: number; scale: number; motion: number } };
+  | { id: string; type: "shader"; enabled: boolean; blend: Blend; source: string; params: { intensity: number; scale: number; motion: number } }
+  | ProceduralLayer
+) & { transform?: AxisTransform };
 export type PostEffect =
   | { type: "bloom"; enabled: boolean; params: { strength: number; radius: number; threshold: number } }
   | { type: "kaleidoscope"; enabled: boolean; params: { segments: number } };
 export interface Preset {
   version: 2; name: string; tags: string[]; palette: { source: "fixed"; stops: string[] }; locks: string[]; layers: Layer[]; alwaysLimit?: boolean;
-  feedback: { enabled: boolean; blend: "under" | "over"; zoom: number; rotate: number; swirl: number; decay: number; tint: string; offsetX: number; offsetY: number; centerX: number; centerY: number; warpField?: WarpField };
+  feedback: { enabled: boolean; blend: "under" | "over"; zoom: number; rotate: number; swirl: number; decay: number; tint: string; offsetX: number; offsetY: number; centerX: number; centerY: number; warpField?: WarpField; warpAxes?: WarpAxes };
   post: PostEffect[];
   camera: { radius: number; orbitSpeed: number };
   colour: { hue: number; saturation: number; lightness: number };
@@ -38,12 +47,21 @@ export const FIRST_LIGHT: Preset = {
 };
 
 type Rule = { min: number; max: number; integer?: boolean };
+const PROCEDURAL_RULES = { count: { min: 16, max: 3000, integer: true }, size: { min: .005, max: .15 }, speed: { min: 0, max: 2 }, spread: { min: .25, max: 3 }, react: { min: 0, max: 1 } };
+export const TRANSFORM_RULES: Record<keyof AxisTransform, Rule> = Object.fromEntries(Object.keys(DEFAULT_TRANSFORM).map(key => [key, key.startsWith("scale") ? { min: .1, max: 3 } : key.startsWith("rotate") ? { min: -3.14, max: 3.14 } : { min: -1, max: 1 }])) as Record<keyof AxisTransform, Rule>;
+export const WARP_AXES_RULES: Record<keyof WarpAxes, Rule> = Object.fromEntries(Object.keys(DEFAULT_WARP_AXES).map(key => [key, key.startsWith("zoom") ? { min: .9, max: 1.1 } : key.startsWith("tile") ? { min: 1, max: 4 } : key.startsWith("fold") ? { min: 0, max: 1 } : key.startsWith("ripple") ? { min: -.05, max: .05 } : { min: -.1, max: .1 }])) as Record<keyof WarpAxes, Rule>;
 export const LAYER_REGISTRY = {
   geometry: { detail: { min: 4, max: 32, integer: true }, bass: { min: 0, max: 0.3 }, pulse: { min: 0, max: 0.2 } },
   particles: { count: { min: 1, max: 3000, integer: true }, size: { min: 0.005, max: 0.1 }, speed: { min: 0, max: 1 } },
   spectrum: { bars: { min: 8, max: 128, integer: true }, radius: { min: 1.4, max: 3 }, opacity: { min: 0, max: 1 } },
   shader: { intensity: { min: 0, max: 1 }, scale: { min: 0.5, max: 2 }, motion: { min: 0, max: 2 } },
+  fountain: PROCEDURAL_RULES, ribbons: PROCEDURAL_RULES, tunnel: PROCEDURAL_RULES, terrain: PROCEDURAL_RULES, grid: PROCEDURAL_RULES,
+  oscilloscope: PROCEDURAL_RULES, lissajous: PROCEDURAL_RULES, starfield: PROCEDURAL_RULES, branching: PROCEDURAL_RULES, cellular: PROCEDURAL_RULES, advection: PROCEDURAL_RULES, glyphs: PROCEDURAL_RULES,
 } satisfies Record<Layer["type"], Record<string, Rule>>;
+
+export function newProceduralLayer(type: ProceduralType, id: string): Layer {
+  return { id, type, enabled: true, blend: "add", params: { count: 1200, size: .035, speed: .5, spread: 1, react: .6 }, transform: { ...DEFAULT_TRANSFORM } };
+}
 
 function object(value: unknown, label: string): Record<string, unknown> {
   if (typeof value !== "object" || value === null || Array.isArray(value)) throw new Error(`${label} must be an object`);
@@ -79,7 +97,7 @@ export function parsePreset(input: unknown): Preset {
   for (const raw of layerList) {
     const l = object(raw, "layer");
     if (l.type === "spectrum") { const params = { ...object(l.params, "spectrum") }; params.opacity ??= .42; l.params = params; }
-    keys(l, l.type === "shader" ? ["id", "type", "enabled", "blend", "params", "source"] : l.type === "spectrum" ? ["id", "type", "enabled", "blend", "params", "tintFromFeedback"] : ["id", "type", "enabled", "blend", "params"], "layer");
+    keys(l, l.type === "shader" ? ["id", "type", "enabled", "blend", "params", "source", "transform"] : l.type === "spectrum" ? ["id", "type", "enabled", "blend", "params", "tintFromFeedback", "transform"] : ["id", "type", "enabled", "blend", "params", "transform"], "layer");
     if (l.type === "spectrum" && l.tintFromFeedback !== undefined) flag(l.tintFromFeedback, "layer.tintFromFeedback");
     if (typeof l.id !== "string" || !/^[a-zA-Z0-9_-]{1,64}$/.test(l.id) || ids.has(l.id)) throw new Error("invalid or duplicate layer id");
     ids.add(l.id); flag(l.enabled, "layer.enabled");
@@ -91,10 +109,11 @@ export function parsePreset(input: unknown): Preset {
       if (error) throw new Error(error);
     }
     fields(l.params, LAYER_REGISTRY[l.type as keyof typeof LAYER_REGISTRY], `layer.${l.type}`);
+    if (l.transform !== undefined) fields(l.transform, TRANSFORM_RULES, "layer.transform");
   }
   const f = { ...object(p.feedback, "feedback") }; p.feedback = f;
   f.offsetX ??= 0; f.offsetY ??= 0; f.centerX ??= .5; f.centerY ??= .5;
-  keys(f, ["enabled", "blend", "zoom", "rotate", "swirl", "decay", "tint", "offsetX", "offsetY", "centerX", "centerY", "warpField"], "feedback"); flag(f.enabled, "feedback.enabled");
+  keys(f, ["enabled", "blend", "zoom", "rotate", "swirl", "decay", "tint", "offsetX", "offsetY", "centerX", "centerY", "warpField", "warpAxes"], "feedback"); flag(f.enabled, "feedback.enabled");
   if (f.blend !== "under" && f.blend !== "over") throw new Error("invalid feedback blend");
   for (const [key, rule] of Object.entries({ zoom: { min: 0.98, max: 1.02 }, rotate: { min: -0.02, max: 0.02 }, swirl: { min: -0.03, max: 0.03 }, decay: { min: 0, max: 0.98 } })) numeric(f[key], rule, `feedback.${key}`);
   for (const [key, rule] of Object.entries({ offsetX: { min: -.1, max: .1 }, offsetY: { min: -.1, max: .1 }, centerX: { min: 0, max: 1 }, centerY: { min: 0, max: 1 } })) numeric(f[key], rule, `feedback.${key}`);
@@ -105,6 +124,7 @@ export function parsePreset(input: unknown): Preset {
       try { compileWarpExpression(field[key] as string); } catch { throw new Error("invalid warp expression"); }
     }
   }
+  if (f.warpAxes !== undefined) fields(f.warpAxes, WARP_AXES_RULES, "feedback.warpAxes");
   if (typeof f.tint !== "string" || !/^#[0-9a-f]{6}$/i.test(f.tint)) throw new Error("invalid feedback tint");
   if (!Array.isArray(p.post) || p.post.length !== 2) throw new Error("invalid post chain");
   const types = new Set<string>();

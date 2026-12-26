@@ -1,4 +1,4 @@
-import { LAYER_REGISTRY, type Preset } from "./preset";
+import { DEFAULT_TRANSFORM, DEFAULT_WARP_AXES, LAYER_REGISTRY, TRANSFORM_RULES, WARP_AXES_RULES, type AxisTransform, type Preset, type WarpAxes } from "./preset";
 import type { Signals } from "../audio/SignalSource";
 import { compileExpression, type Expression } from "./expression";
 import { SIGNAL, SIGNAL_COUNT } from "@particle-academy/fancy-audio/analysis";
@@ -20,6 +20,9 @@ export function parameters(preset: Preset): Parameter[] {
     for (const [key, value] of Object.entries(layer.params)) {
       const rule = rules[key]; add(`layers.${layer.id}.params.${key}`, key, layer.id, value, rule.min, rule.max, rule.integer);
     }
+    if (layer.type !== "shader") for (const key of Object.keys(DEFAULT_TRANSFORM) as (keyof AxisTransform)[]) {
+      const rule = TRANSFORM_RULES[key]; add(`layers.${layer.id}.transform.${key}`, key, layer.id, (layer.transform ?? DEFAULT_TRANSFORM)[key], rule.min, rule.max);
+    }
   }
   add("camera.radius", "Distance", "camera", preset.camera.radius, 3, 9);
   add("camera.orbitSpeed", "Orbit speed", "camera", preset.camera.orbitSpeed, 0, 2);
@@ -28,6 +31,7 @@ export function parameters(preset: Preset): Parameter[] {
   add("colour.lightness", "Lightness", "colour", preset.colour.lightness, 0.05, 0.8);
   for (const [key, min, max] of [["zoom", .98, 1.02], ["rotate", -.02, .02], ["swirl", -.03, .03], ["decay", 0, .98], ["offsetX", -.1, .1], ["offsetY", -.1, .1], ["centerX", 0, 1], ["centerY", 0, 1]] as const)
     add(`feedback.${key}`, key, "feedback", preset.feedback[key], min, max);
+  for (const key of Object.keys(DEFAULT_WARP_AXES) as (keyof WarpAxes)[]) { const rule = WARP_AXES_RULES[key]; add(`feedback.warpAxes.${key}`, key, "feedback", (preset.feedback.warpAxes ?? DEFAULT_WARP_AXES)[key], rule.min, rule.max); }
   for (const [index, channel] of ["red", "green", "blue"].entries())
     add(`feedback.tint.${channel}`, `Tint ${channel}`, "feedback", parseInt(preset.feedback.tint.slice(1 + index * 2, 3 + index * 2), 16) / 255, 0, 1);
   for (const effect of preset.post) {
@@ -65,7 +69,8 @@ export function setParameter(preset: Preset, target: string, value: number): Pre
   const parts = target.split(".");
   if (parts[0] === "layers") {
     const layer = next.layers.find(l => l.id === parts[1])!;
-    (layer.params as unknown as Record<string, number>)[parts[3]] = value;
+    if (parts[2] === "transform") { layer.transform ??= { ...DEFAULT_TRANSFORM }; (layer.transform as unknown as Record<string, number>)[parts[3]] = value; }
+    else (layer.params as unknown as Record<string, number>)[parts[3]] = value;
   } else if (parts[0] === "post") {
     const effect = next.post.find(e => e.type === parts[1])!;
     (effect.params as unknown as Record<string, number>)[parts[3]] = value;
@@ -73,6 +78,8 @@ export function setParameter(preset: Preset, target: string, value: number): Pre
     const i = ["red", "green", "blue"].indexOf(parts[2]);
     const hex = Math.round(value * 255).toString(16).padStart(2, "0");
     next.feedback.tint = next.feedback.tint.slice(0, 1 + i * 2) + hex + next.feedback.tint.slice(3 + i * 2);
+  } else if (parts[0] === "feedback" && parts[1] === "warpAxes") {
+    next.feedback.warpAxes ??= { ...DEFAULT_WARP_AXES }; (next.feedback.warpAxes as unknown as Record<string, number>)[parts[2]] = value;
   } else {
     const section = next[parts[0] as "camera" | "colour" | "feedback"] as unknown as Record<string, number>;
     section[parts[1]] = value;
@@ -82,7 +89,7 @@ export function setParameter(preset: Preset, target: string, value: number): Pre
 const SIGNAL_NAMES = { bass: "band.low", mid: "band.mid", treble: "band.high", level: "level.normalized", kick: "onset.low", snare: "onset.mid", hat: "onset.high", beat: "tempo.beat", brightness: "spectrum.brightness" } as const;
 /** Render-affecting outputs are always capped, independent of preset content. */
 export function flashingTarget(target: string) {
-  return target.startsWith("colour.") || target.startsWith("feedback.tint.") || target === "feedback.decay" || target.startsWith("post.bloom.") || target.startsWith("layers.");
+  return target.startsWith("colour.") || target.startsWith("feedback.tint.") || target.startsWith("feedback.warpAxes.") || target === "feedback.decay" || target.startsWith("post.bloom.") || target.startsWith("layers.");
 }
 function graphFor(link: ModulationEntry, flashing: boolean) {
   const source = SIGNAL_NAMES[link.source as keyof typeof SIGNAL_NAMES];

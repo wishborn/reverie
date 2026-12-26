@@ -1,7 +1,7 @@
 import { Accordion, Button, ColorPicker, Drawer, Select, Tabs } from "@particle-academy/react-fancy";
-import type { ReactNode, RefObject } from "react";
+import { useState, type ReactNode, type RefObject } from "react";
 import { defaultLink, parameters, setParameter, type ModulationEntry } from "../visual/modulation";
-import type { Layer, PostEffect, Preset } from "../visual/preset";
+import { newProceduralLayer, PROCEDURAL_TYPES, type Layer, type PostEffect, type Preset, type ProceduralType } from "../visual/preset";
 import { PerformancePanel, type PerformanceProps } from "./PerformancePanel";
 import { PresetsPanel, type PresetDeviceActions } from "./PresetsPanel";
 import type { PresetPlayer } from "../presets/usePresetPlayer";
@@ -21,6 +21,7 @@ export function ControlPanel({ open, close, small, tab, setTab, preset, setPrese
   presetDeviceActions: RefObject<PresetDeviceActions | null>;
   libraryRevision: number;
 }) {
+  const [newType, setNewType] = useState<ProceduralType>("fountain");
   const descriptors = parameters(preset);
   function updateLink(target: string, changes: Partial<ModulationEntry>) {
     setPreset(value => {
@@ -48,7 +49,11 @@ export function ControlPanel({ open, close, small, tab, setTab, preset, setPrese
         <Tabs.List className="panel-tabs">{TABS.map(name => <Tabs.Tab key={name} value={name}>{name}</Tabs.Tab>)}</Tabs.List>
         <Tabs.Panels>
           <Tabs.Panel value="Audio"><div className="panel-section">{audio}</div></Tabs.Panel>
-          <Tabs.Panel value="Layers"><div className="panel-section"><Button disabled={preset.layers.length >= 12} onClick={() => setPreset(value => {
+          <Tabs.Panel value="Layers"><div className="panel-section"><Select label="New layer" value={newType} list={PROCEDURAL_TYPES.map(type => ({ value: type, label: type[0].toUpperCase() + type.slice(1) }))} onValueChange={value => setNewType(value as ProceduralType)} /><Button disabled={preset.layers.length >= 12} onClick={() => setPreset(value => {
+            if (value.layers.length >= 12) return value;
+            const ids = new Set(value.layers.map(layer => layer.id)); let n = 1; while (ids.has(`${newType}-${n}`)) n++;
+            return { ...value, layers: [...value.layers, newProceduralLayer(newType, `${newType}-${n}`)] };
+          })}>Add layer</Button><Button disabled={preset.layers.length >= 12} onClick={() => setPreset(value => {
             if (value.layers.length >= 12) return value;
             const ids = new Set(value.layers.map(layer => layer.id)); let n = 1; while (ids.has(`shader-${n}`)) n++;
             return { ...value, layers: [...value.layers, { id: `shader-${n}`, type: "shader", enabled: true, blend: "normal", source: SHADER_LOOKS["SDF shapes"], params: { intensity: .8, scale: 1, motion: 1 } }] };
@@ -57,7 +62,8 @@ export function ControlPanel({ open, close, small, tab, setTab, preset, setPrese
               <Button aria-pressed={layer.enabled} onClick={() => { if (layer.type === "shader" && !layer.enabled) onShaderRetry(layer.id); toggleLayer(layer.id); }}>{layer.enabled ? "Disable" : "Enable"} {layer.type}</Button>
               <Select label="Blend" list={["normal", "add"]} value={layer.blend} onValueChange={blend => setPreset(value => ({ ...value, layers: value.layers.map(l => l.id === layer.id ? { ...l, blend } as Layer : l) }))} />
               {controls(layer.id)}
-              {layer.type === "shader" && <><ShaderEditor key={layer.id} layer={layer} diagnostic={shaderDiagnostics[layer.id]} apply={source => setPreset(value => ({ ...value, layers: value.layers.map(l => l.id === layer.id && l.type === "shader" ? { ...l, source } : l) }))} /><Button onClick={() => setPreset(value => ({ ...value, layers: value.layers.filter(l => l.id !== layer.id), modulation: value.modulation.filter(m => !m.target.startsWith(`layers.${layer.id}.`)), locks: value.locks.filter(target => !target.startsWith(`layers.${layer.id}.`)) }))}>Remove shader layer</Button></>}
+              {layer.type === "shader" && <ShaderEditor key={layer.id} layer={layer} diagnostic={shaderDiagnostics[layer.id]} apply={source => setPreset(value => ({ ...value, layers: value.layers.map(l => l.id === layer.id && l.type === "shader" ? { ...l, source } : l) }))} />}
+              <Button onClick={() => setPreset(value => ({ ...value, layers: value.layers.filter(l => l.id !== layer.id), modulation: value.modulation.filter(m => !m.target.startsWith(`layers.${layer.id}.`)), locks: value.locks.filter(target => !target.startsWith(`layers.${layer.id}.`)) }))}>Remove layer</Button>
             </Accordion.Content></Accordion.Item>)}</Accordion></div></Tabs.Panel>
           <Tabs.Panel value="Camera"><div className="panel-section">{controls("camera")}</div></Tabs.Panel>
           <Tabs.Panel value="Colour"><div className="panel-section">{controls("colour")}<ColorPicker label="Feedback tint" value={preset.feedback.tint} onChange={tint => setPreset(value => ({ ...value, feedback: { ...value.feedback, tint } }))} /><p className="hint">Tint channels can also be adjusted with sliders in Effects.</p></div></Tabs.Panel>

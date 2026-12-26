@@ -1,10 +1,12 @@
 import * as THREE from "three";
 import type { Signals } from "../audio/SignalSource";
-import type { Blend, Layer } from "./preset";
+import type { Blend, Layer, ProceduralLayer } from "./preset";
 import type { ModulationEvaluator } from "./modulation";
 import { TIERS, type QualityTier } from "./quality";
 import { SafeGlow } from "./SafeGlow";
 import { compileShader, createShaderUniforms, FRAGMENT_PREFIX, fragmentSource, updateShaderSignals } from "./shader";
+import { proceduralLayer } from "./procedural";
+import { withAxisTransform } from "./axisTransform";
 
 export interface LayerRuntime {
   object: any;
@@ -184,12 +186,17 @@ export const LAYER_FACTORIES = {
   particles: (layer: Extract<Layer, { type: "particles" }>, mobile: boolean, mod: ModulationEvaluator) => particleLayer(layer, mobile, mod),
   spectrum: (layer: Extract<Layer, { type: "spectrum" }>, _mobile: boolean, mod: ModulationEvaluator) => spectrumLayer(layer, mod),
   shader: (layer: Extract<Layer, { type: "shader" }>, _mobile: boolean, mod: ModulationEvaluator, _quality: QualityTier, env: ShaderEnvironment) => shaderLayer(layer, mod, env),
+  fountain: proceduralLayer, ribbons: proceduralLayer, tunnel: proceduralLayer, terrain: proceduralLayer, grid: proceduralLayer,
+  oscilloscope: proceduralLayer, lissajous: proceduralLayer, starfield: proceduralLayer, branching: proceduralLayer, cellular: proceduralLayer, advection: proceduralLayer, glyphs: proceduralLayer,
 };
 export function createLayer(layer: Layer, mobile: boolean, mod: ModulationEvaluator, quality: QualityTier = TIERS[3], env?: ShaderEnvironment): LayerRuntime {
+  let runtime: LayerRuntime;
   switch (layer.type) {
-    case "geometry": return LAYER_FACTORIES.geometry(layer, mobile, mod, quality);
-    case "particles": return LAYER_FACTORIES.particles(layer, mobile, mod);
-    case "spectrum": return LAYER_FACTORIES.spectrum(layer, mobile, mod);
+    case "geometry": runtime = LAYER_FACTORIES.geometry(layer, mobile, mod, quality); break;
+    case "particles": runtime = LAYER_FACTORIES.particles(layer, mobile, mod); break;
+    case "spectrum": runtime = LAYER_FACTORIES.spectrum(layer, mobile, mod); break;
     case "shader": if (!env) throw new Error("Shader environment required"); return LAYER_FACTORIES.shader(layer, mobile, mod, quality, env);
+    default: runtime = proceduralLayer(layer as ProceduralLayer, mobile, mod);
   }
+  return withAxisTransform(layer, runtime, mod);
 }

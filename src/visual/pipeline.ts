@@ -22,7 +22,8 @@ const copyLinear = `varying vec2 vUv; uniform sampler2D tDiffuse; void main() { 
 const feedbackShader = `
   varying vec2 vUv; uniform sampler2D tDiffuse, tHistory;
   uniform float uZoom, uRotate, uSwirl, uDecay, uOver, uEnabled;
-  uniform vec2 uOffset, uCenter, uWarp[64];
+  uniform vec2 uOffset, uCenter, uWarp[64], uAxisZoom, uAxisSwirl, uAxisRipple, uAxisTile, uAxisFold;
+  uniform float uAxisTime;
   uniform vec3 uTint;
   vec2 warpField(vec2 uv) {
     vec2 xy = clamp(uv, 0.0, 1.0) * 7.0;
@@ -32,9 +33,14 @@ const feedbackShader = `
   }
   void main() {
     vec4 current = texture2D(tDiffuse,vUv);
-    vec2 p = (vUv - uCenter) * uZoom;
+    vec2 p = (vUv - uCenter) * uZoom * uAxisZoom;
+    float r=length(p); p += vec2(-p.y*uAxisSwirl.x,p.x*uAxisSwirl.y)*r;
     float a = uRotate + length(p) * uSwirl;
     p = mat2(cos(a),-sin(a),sin(a),cos(a))*p + uCenter + uOffset + warpField(vUv);
+    p += sin(p.yx*16.0+uAxisTime)*uAxisRipple;
+    if (uAxisTile.x>1.001) p.x=fract(p.x*uAxisTile.x);
+    if (uAxisTile.y>1.001) p.y=fract(p.y*uAxisTile.y);
+    p=mix(p,abs(2.0*p-1.0),uAxisFold);
     vec3 history = vec3(0.0);
     if (all(greaterThanEqual(p,vec2(0.0))) && all(lessThanEqual(p,vec2(1.0)))) history = texture2D(tHistory,p).rgb * uDecay * uTint;
     vec3 under = max(current.rgb,history);
@@ -73,7 +79,7 @@ class FeedbackPass extends Pass {
   private warp = new WarpGrid();
   constructor(private history: History) {
     super();
-    this.material = shader(feedbackShader, { tDiffuse: { value: null }, tHistory: { value: null }, uZoom: { value: 1 }, uRotate: { value: 0 }, uSwirl: { value: 0 }, uDecay: { value: 0 }, uOver: { value: 0 }, uEnabled: { value: 0 }, uTint: { value: new THREE.Color("#ffffff") }, uOffset: { value: new THREE.Vector2() }, uCenter: { value: new THREE.Vector2(.5, .5) }, uWarp: { value: this.warp.data } });
+    this.material = shader(feedbackShader, { tDiffuse: { value: null }, tHistory: { value: null }, uZoom: { value: 1 }, uRotate: { value: 0 }, uSwirl: { value: 0 }, uDecay: { value: 0 }, uOver: { value: 0 }, uEnabled: { value: 0 }, uTint: { value: new THREE.Color("#ffffff") }, uOffset: { value: new THREE.Vector2() }, uCenter: { value: new THREE.Vector2(.5, .5) }, uWarp: { value: this.warp.data }, uAxisZoom: { value: new THREE.Vector2(1, 1) }, uAxisSwirl: { value: new THREE.Vector2() }, uAxisRipple: { value: new THREE.Vector2() }, uAxisTile: { value: new THREE.Vector2(1, 1) }, uAxisFold: { value: new THREE.Vector2() }, uAxisTime: { value: 0 } });
     this.quad = new FullScreenQuad(this.material);
   }
   configure(preset: Preset, dt: number, reduced: boolean, mod: ModulationEvaluator, signals: Readonly<Signals>, time: number) {
@@ -87,6 +93,11 @@ class FeedbackPass extends Pass {
     u.uOffset.value.set(reduced ? 0 : -mod.bind("feedback.offsetX").value * dt * 60, reduced ? 0 : mod.bind("feedback.offsetY").value * dt * 60);
     u.uCenter.value.set(mod.bind("feedback.centerX").value, 1 - mod.bind("feedback.centerY").value);
     this.warp.configure(f.warpField); this.warp.update(signals, time, dt, reduced);
+    u.uAxisZoom.value.set(reduced ? 1 : mod.bind("feedback.warpAxes.zoomX").value, reduced ? 1 : mod.bind("feedback.warpAxes.zoomY").value);
+    u.uAxisSwirl.value.set(reduced ? 0 : mod.bind("feedback.warpAxes.swirlX").value, reduced ? 0 : mod.bind("feedback.warpAxes.swirlY").value);
+    u.uAxisRipple.value.set(reduced ? 0 : mod.bind("feedback.warpAxes.rippleX").value, reduced ? 0 : mod.bind("feedback.warpAxes.rippleY").value);
+    u.uAxisTile.value.set(reduced ? 1 : mod.bind("feedback.warpAxes.tileX").value, reduced ? 1 : mod.bind("feedback.warpAxes.tileY").value);
+    u.uAxisFold.value.set(reduced ? 0 : mod.bind("feedback.warpAxes.foldX").value, reduced ? 0 : mod.bind("feedback.warpAxes.foldY").value); u.uAxisTime.value = reduced ? 0 : time;
     u.uTint.value.setRGB(mod.bind("feedback.tint.red").value, mod.bind("feedback.tint.green").value, mod.bind("feedback.tint.blue").value, THREE.SRGBColorSpace);
   }
   render(renderer: any, writeBuffer: any, readBuffer: any) {
