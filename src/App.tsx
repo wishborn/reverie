@@ -199,7 +199,8 @@ export default function App() {
     setTab(current => TABS[(TABS.indexOf(current) + direction + TABS.length) % TABS.length]);
     requestAnimationFrame(() => document.querySelector<HTMLElement>("[data-react-fancy-drawer] [role=tab][aria-selected=true]")?.focus());
   }, []);
-  useGamepad(open, changeOpen, switchTab, launcher);
+  const toggleSharingFromGamepad = useCallback(() => { sharedAudio.setSharing(!sharedAudio.enabled, true); }, [sharedAudio]);
+  useGamepad(open, changeOpen, switchTab, launcher, toggleSharingFromGamepad);
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if (event.ctrlKey || event.altKey || event.metaKey || event.repeat || event.target instanceof HTMLInputElement || event.target instanceof HTMLSelectElement || event.target instanceof HTMLTextAreaElement || (event.target instanceof HTMLElement && event.target.isContentEditable)) return;
@@ -438,8 +439,8 @@ export default function App() {
   const performance = { mode: qualityMode, setMode: changeMode, tier, gpu, safe, setSafe, wake, fullscreen, toggleFullscreen, hideUI, install, performer, fader, midi, outputs, tap, clearTap, bpm, preset };
   const captureControls = (audio.state.capturing || audio.state.status === "requesting" || audio.state.status === "needs-gesture" || audio.state.status === "running") && <>
     {(audio.state.capturing || audio.state.status === "requesting" || audio.state.status === "needs-gesture" || (audio.state.status === "running" && audio.state.sharing !== "not-live")) && <CaptureIndicator state={audio.state} onStop={() => audio.input.stop()} onResume={audio.resume} onSharingChange={() => sharedAudio.setSharing(false, true)} />}
-    {audio.state.status === "running" && <Switch label="Let my agent hear" checked={audioSharing} onClick={event => { if ((event.target as HTMLElement).closest('button[role="switch"]')) sharedAudio.setSharing(!sharedAudio.enabled, event.nativeEvent.isTrusted); }} />}
-    {audio.state.status === "running" && !audioSharing && <p>To enable, click, tap, or use Enter or Space.</p>}
+    {audio.state.status === "running" && <Switch label="Let my agent hear" data-audio-sharing-switch checked={audioSharing} onClick={event => { if ((event.target as HTMLElement).closest('button[role="switch"]')) sharedAudio.setSharing(!sharedAudio.enabled, event.nativeEvent.isTrusted); }} />}
+    {audio.state.status === "running" && !audioSharing && <p>Press A, click, tap, or use Enter or Space. Some browsers may require a click or tap for live capture.</p>}
     {audioSharing && <p>Audio measurements are available to your connected agent.</p>}
   </>;
   return <main ref={experience} className="experience" onClick={event => { if (uiHidden && !(event.target as HTMLElement).closest("button")) setUiHidden(false); }}>

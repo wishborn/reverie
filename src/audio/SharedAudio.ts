@@ -44,9 +44,9 @@ export class SharedAudio {
     }), input.on("onset", () => this.emit("onset")), input.on("beat", () => this.emit("beat"))];
     this.emit("state");
   }
-  /** Invoke only directly from the person's trusted button click. */
-  setSharing(enabled: boolean, trusted: boolean) {
-    if (enabled && (!trusted || this.input.state.status !== "running")) return false;
+  /** Enable only from a trusted click or the physical gamepad's A-button edge. */
+  setSharing(enabled: boolean, personGesture: boolean) {
+    if (enabled && (!personGesture || this.input.state.status !== "running")) return false;
     if (!enabled) {
       this.clear();
       if (this.input.state.sharing !== "not-live") this.input.setLiveSharing(false);
