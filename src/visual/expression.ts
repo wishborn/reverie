@@ -5,10 +5,10 @@ export const MAX_EXPRESSION_LENGTH = 512;
 export const MAX_EXPRESSION_DEPTH = 32;
 const MAX_TOKENS = 256;
 export const EXPRESSION_SIGNALS = ["bass", "mid", "treble", "level", "beat", "beatPhase", "kick", "snare", "hat", "brightness", "flux", "bpm", "bpmConfidence", "time"] as const;
-type SignalName = typeof EXPRESSION_SIGNALS[number];
+type SignalName = typeof EXPRESSION_SIGNALS[number] | "x" | "y" | "rad" | "ang";
 type Operator = "+" | "-" | "*" | "/" | "%" | "^" | "**" | "<" | "<=" | ">" | ">=" | "==" | "!=" | "&&" | "||";
 type Unary = "+" | "-" | "!";
-type FunctionName = "sin" | "cos" | "tan" | "abs" | "min" | "max" | "clamp" | "mix" | "step" | "smoothstep" | "floor" | "fract" | "noise" | "pulse";
+type FunctionName = "sin" | "cos" | "tan" | "asin" | "acos" | "atan" | "atan2" | "log" | "log10" | "abs" | "min" | "max" | "clamp" | "mix" | "step" | "smoothstep" | "floor" | "fract" | "noise" | "pulse";
 export type ExpressionNode =
   | { type: "number"; value: number }
   | { type: "signal"; name: SignalName }
@@ -21,7 +21,7 @@ type Built = { node: ExpressionNode; depth: number };
 export type Expression = (signals: Readonly<Signals>, time: number) => number;
 
 const functions: Record<FunctionName, readonly [number, number]> = {
-  sin: [1, 1], cos: [1, 1], tan: [1, 1], abs: [1, 1], floor: [1, 1], fract: [1, 1], noise: [1, 1],
+  sin: [1, 1], cos: [1, 1], tan: [1, 1], asin: [1, 1], acos: [1, 1], atan: [1, 1], atan2: [2, 2], log: [1, 1], log10: [1, 1], abs: [1, 1], floor: [1, 1], fract: [1, 1], noise: [1, 1],
   min: [2, 16], max: [2, 16], clamp: [3, 3], mix: [3, 3], step: [2, 2], smoothstep: [3, 3], pulse: [2, 2],
 };
 const precedence: Partial<Record<Operator, number>> = { "||": 1, "&&": 2, "==": 3, "!=": 3, "<": 4, "<=": 4, ">": 4, ">=": 4, "+": 5, "-": 5, "*": 6, "/": 6, "%": 6, "^": 7, "**": 7 };
@@ -46,7 +46,7 @@ function tokenize(source: string): Token[] {
 }
 
 /** Produces a data-only AST suitable for later importers. No identifier accesses an object property. */
-export function parseExpression(source: string): ExpressionNode {
+export function parseExpression(source: string, pixel = false): ExpressionNode {
   const tokens = tokenize(source); let index = 0;
   const peek = () => tokens[index];
   const take = () => tokens[index++];
@@ -79,7 +79,7 @@ export function parseExpression(source: string): ExpressionNode {
         if (args.length < minArgs || args.length > maxArgs) throw new Error(`${name} expects ${minArgs === maxArgs ? minArgs : `${minArgs}–${maxArgs}`} arguments`);
         left = node({ type: "call", name, args: args.map(a => a.node) }, ...args);
       } else {
-        if (!(EXPRESSION_SIGNALS as readonly string[]).includes(token.text)) throw new Error(`Unknown identifier '${token.text}'`);
+        if (!(EXPRESSION_SIGNALS as readonly string[]).includes(token.text) && !(pixel && ["x", "y", "rad", "ang"].includes(token.text))) throw new Error(`Unknown identifier '${token.text}'`);
         left = node({ type: "signal", name: token.text as SignalName });
       }
     } else throw new Error(`Expected an expression at ${token.pos + 1}`);
@@ -105,7 +105,7 @@ function compileNode(node: ExpressionNode): Expression {
   if (node.type === "number") { const n = node.value; return () => n; }
   if (node.type === "signal") {
     if (node.name === "time") return (_signals, time) => time;
-    const name = node.name; return signals => signals[name];
+    const name = node.name; return signals => (signals as Readonly<Signals> & Record<Exclude<SignalName, typeof EXPRESSION_SIGNALS[number]>, number>)[name];
   }
   if (node.type === "unary") {
     const value = compileNode(node.value);
@@ -141,6 +141,12 @@ function compileNode(node: ExpressionNode): Expression {
     case "sin": return (s, t) => Math.sin(a(s, t));
     case "cos": return (s, t) => Math.cos(a(s, t));
     case "tan": return (s, t) => Math.tan(a(s, t));
+    case "asin": return (s, t) => Math.asin(a(s, t));
+    case "acos": return (s, t) => Math.acos(a(s, t));
+    case "atan": return (s, t) => Math.atan(a(s, t));
+    case "atan2": return (s, t) => Math.atan2(a(s, t), b(s, t));
+    case "log": return (s, t) => Math.log(a(s, t));
+    case "log10": return (s, t) => Math.log10(a(s, t));
     case "abs": return (s, t) => Math.abs(a(s, t));
     case "floor": return (s, t) => Math.floor(a(s, t));
     case "fract": return (s, t) => { const x = a(s, t); return x - Math.floor(x); };
@@ -155,6 +161,7 @@ function compileNode(node: ExpressionNode): Expression {
   }
 }
 export function compileExpression(source: string): Expression { return compileNode(parseExpression(source)); }
+export function compileWarpExpression(source: string): Expression { return compileNode(parseExpression(source, true)); }
 
 /** Keep the final output limiter active for every expression-driven parameter. */
 export function protectExpressionOutput(links: readonly { source: string }[], performer: Pick<Performer, "protect">): void {

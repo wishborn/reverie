@@ -11,6 +11,7 @@ import type { Preset } from "./preset";
 import type { Signals } from "../audio/SignalSource";
 import { resolveThumbnails } from "../presets/thumbnail";
 import { FinalLimiter } from "./FinalLimiter";
+import { WarpGrid } from "./warpField";
 
 const vertexShader = `varying vec2 vUv; void main() { vUv=uv; gl_Position=vec4(position.xy,0.0,1.0); }`;
 const copyShader = `varying vec2 vUv; uniform sampler2D tDiffuse; void main() {
@@ -21,12 +22,19 @@ const copyLinear = `varying vec2 vUv; uniform sampler2D tDiffuse; void main() { 
 const feedbackShader = `
   varying vec2 vUv; uniform sampler2D tDiffuse, tHistory;
   uniform float uZoom, uRotate, uSwirl, uDecay, uOver, uEnabled;
+  uniform vec2 uOffset, uCenter, uWarp[64];
   uniform vec3 uTint;
+  vec2 warpField(vec2 uv) {
+    vec2 xy = clamp(uv, 0.0, 1.0) * 7.0;
+    ivec2 cell = ivec2(min(floor(xy), vec2(6.0)));
+    vec2 t = xy - vec2(cell); int i = cell.y * 8 + cell.x;
+    return mix(mix(uWarp[i], uWarp[i+1], t.x), mix(uWarp[i+8], uWarp[i+9], t.x), t.y);
+  }
   void main() {
     vec4 current = texture2D(tDiffuse,vUv);
-    vec2 p = (vUv - .5) * uZoom;
+    vec2 p = (vUv - uCenter) * uZoom;
     float a = uRotate + length(p) * uSwirl;
-    p = mat2(cos(a),-sin(a),sin(a),cos(a))*p + .5;
+    p = mat2(cos(a),-sin(a),sin(a),cos(a))*p + uCenter + uOffset + warpField(vUv);
     vec3 history = vec3(0.0);
     if (all(greaterThanEqual(p,vec2(0.0))) && all(lessThanEqual(p,vec2(1.0)))) history = texture2D(tHistory,p).rgb * uDecay * uTint;
     vec3 under = max(current.rgb,history);
@@ -62,12 +70,13 @@ function shader(fragmentShader: string, uniforms: Record<string, { value: any }>
 class FeedbackPass extends Pass {
   private material: any;
   private quad: any;
+  private warp = new WarpGrid();
   constructor(private history: History) {
     super();
-    this.material = shader(feedbackShader, { tDiffuse: { value: null }, tHistory: { value: null }, uZoom: { value: 1 }, uRotate: { value: 0 }, uSwirl: { value: 0 }, uDecay: { value: 0 }, uOver: { value: 0 }, uEnabled: { value: 0 }, uTint: { value: new THREE.Color("#ffffff") } });
+    this.material = shader(feedbackShader, { tDiffuse: { value: null }, tHistory: { value: null }, uZoom: { value: 1 }, uRotate: { value: 0 }, uSwirl: { value: 0 }, uDecay: { value: 0 }, uOver: { value: 0 }, uEnabled: { value: 0 }, uTint: { value: new THREE.Color("#ffffff") }, uOffset: { value: new THREE.Vector2() }, uCenter: { value: new THREE.Vector2(.5, .5) }, uWarp: { value: this.warp.data } });
     this.quad = new FullScreenQuad(this.material);
   }
-  configure(preset: Preset, dt: number, reduced: boolean, mod: ModulationEvaluator) {
+  configure(preset: Preset, dt: number, reduced: boolean, mod: ModulationEvaluator, signals: Readonly<Signals>, time: number) {
     const f = preset.feedback, u = this.material.uniforms;
     u.uZoom.value = reduced ? 1 : Math.pow(mod.bind("feedback.zoom").value, dt * 60);
     u.uRotate.value = reduced ? 0 : mod.bind("feedback.rotate").value * dt * 60;
@@ -75,6 +84,9 @@ class FeedbackPass extends Pass {
     u.uDecay.value = Math.pow(mod.bind("feedback.decay").value, dt * 60);
     u.uOver.value = f.blend === "over" ? 1 : 0;
     u.uEnabled.value = f.enabled ? 1 : 0;
+    u.uOffset.value.set(reduced ? 0 : -mod.bind("feedback.offsetX").value * dt * 60, reduced ? 0 : mod.bind("feedback.offsetY").value * dt * 60);
+    u.uCenter.value.set(mod.bind("feedback.centerX").value, 1 - mod.bind("feedback.centerY").value);
+    this.warp.configure(f.warpField); this.warp.update(signals, time, dt, reduced);
     u.uTint.value.setRGB(mod.bind("feedback.tint.red").value, mod.bind("feedback.tint.green").value, mod.bind("feedback.tint.blue").value, THREE.SRGBColorSpace);
   }
   render(renderer: any, writeBuffer: any, readBuffer: any) {
@@ -242,7 +254,7 @@ export function createPipeline(renderer: any, scene: any, camera: any, preset: P
         width = size.x; height = size.y;
         composer.setSize(width, height); history.resize(renderer, width, height);
       }
-      feedback.configure(current, delta, reduced, mod); performance.configure(performer, time, safe); safety.configure(delta, safe || performer.limited());
+      feedback.configure(current, delta, reduced, mod, signals, reduced ? 0 : time); performance.configure(performer, time, safe); safety.configure(delta, safe || performer.limited());
       if (current.post[0].type !== firstEffect) {
         firstEffect = current.post[0].type;
         composer.passes.splice(2, 2, firstEffect === "bloom" ? bloom : kaleido, firstEffect === "bloom" ? kaleido : bloom);

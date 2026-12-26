@@ -149,15 +149,19 @@ function particleLayer(layer: Extract<Layer, { type: "particles" }>, mobile: boo
 }
 
 function spectrumLayer(layer: Extract<Layer, { type: "spectrum" }>, mod: ModulationEvaluator): LayerRuntime {
-  const barCount = mod.bind(`layers.${layer.id}.params.bars`), ringRadius = mod.bind(`layers.${layer.id}.params.radius`);
+  const barCount = mod.bind(`layers.${layer.id}.params.bars`), ringRadius = mod.bind(`layers.${layer.id}.params.radius`), opacity = mod.bind(`layers.${layer.id}.params.opacity`);
+  const red = mod.bind("feedback.tint.red"), green = mod.bind("feedback.tint.green"), blue = mod.bind("feedback.tint.blue");
   const geometry = new THREE.BoxGeometry(0.025, 1, 0.025);
-  const material = new THREE.MeshBasicMaterial({ color: 0xb59cff, transparent: true, opacity: 0.42, depthWrite: false, blending: blending(layer.blend) });
+  const material = new THREE.MeshBasicMaterial({ color: 0xb59cff, transparent: true, opacity: layer.params.opacity, depthWrite: false, blending: blending(layer.blend) });
   const object = new THREE.InstancedMesh(geometry, material, 128);
   const transform = new THREE.Object3D();
+  let weight = 1;
   object.position.z = -0.55;
   return {
     object,
     update(s, time, _dt, reduced) {
+      if (layer.tintFromFeedback) material.color.setRGB(red.value, green.value, blue.value, THREE.SRGBColorSpace);
+      material.opacity = opacity.value * weight;
       const bars = barCount.value, radius = ringRadius.value; object.count = bars;
       for (let i = 0; i < bars; i++) {
         const phase = i / bars, angle = phase * Math.PI * 2;
@@ -169,7 +173,7 @@ function spectrumLayer(layer: Extract<Layer, { type: "spectrum" }>, mod: Modulat
       }
       object.instanceMatrix.needsUpdate = true;
     },
-    setOpacity(value) { material.opacity = 0.42 * value; },
+    setOpacity(value) { weight = value; material.opacity = opacity.value * value; },
     dispose() { geometry.dispose(); material.dispose(); },
   };
 }

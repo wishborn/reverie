@@ -10,6 +10,7 @@ import { ModulationEvaluator } from "./modulation";
 import type { Layer, Preset } from "./preset";
 import { ShaderWatchdog } from "./shader";
 import { protectExpressionOutput } from "./expression";
+import { protectPresetOutput } from "./warpField";
 
 type Props = { source: RefObject<SignalSource>; preset: Preset; weights?: Record<string, number>; governor: QualityGovernor; safe: boolean; onTier: (tier: Tier) => void; performer: Performer; onShaderDiagnostic: (id: string, message: string) => void; onShaderDisable: (ids: string[]) => void; onExpressionStatus: (target: string, failed: boolean) => void };
 function LayerStack({ source, preset, weights, governor, safe, onTier, performer, onShaderDiagnostic, onShaderDisable, onExpressionStatus }: Props) {
@@ -44,7 +45,7 @@ function LayerStack({ source, preset, weights, governor, safe, onTier, performer
     function reconcile(definitions: Layer[]) {
       const remaining = new Map(layers.map((entry) => [entry.id, entry]));
       const next = definitions.map((definition, index) => {
-        const signature = JSON.stringify([definition.type, definition.blend]);
+        const signature = JSON.stringify([definition.type, definition.blend, definition.type === "spectrum" && definition.tintFromFeedback]);
         let entry = remaining.get(definition.id);
         if (entry && entry.signature !== signature) { scene.remove(entry.runtime.object); entry.runtime.dispose(); entry = undefined; }
         if (!entry) { entry = { id: definition.id, signature, runtime: createLayer(definition, mobile, mod, governor.settings, env) }; scene.add(entry.runtime.object); }
@@ -68,6 +69,7 @@ function LayerStack({ source, preset, weights, governor, safe, onTier, performer
       if (document.hidden) { governor.reset(); watchdog.reset(); return; }
       governor.observe(frame * 1000);
       const hasShader = current.current.layers.some(layer => layer.type === "shader" && layer.enabled && !suppressed.has(layer.id));
+      protectPresetOutput(current.current, performer);
       protectExpressionOutput(current.current.modulation, performer);
       if (hasShader) {
         performer.protect();

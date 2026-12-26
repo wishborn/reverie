@@ -47,7 +47,7 @@ export function PerformancePanel({ mode, setMode, tier, gpu, safe, setSafe, wake
   }
   return <div className="panel-section">
     <section aria-labelledby="pads-heading"><h2 id="pads-heading">Performance pads</h2><div className="performance-pads">{PADS.slice(0, 5).map(padButton)}</div>
-      <p className="hint" role="status">Performer flash cap: {safe || performer.guarded || preset.modulation.some(link => link.source === "expression") || preset.layers.some(layer => layer.type === "shader" && layer.enabled) ? "on" : "off until a performance action"}.</p>
+      <p className="hint" role="status">Performer flash cap: {safe || performer.guarded || preset.alwaysLimit || preset.feedback.warpField || preset.modulation.some(link => link.source === "expression") || preset.layers.some(layer => layer.type === "shader" && layer.enabled) ? "on" : "off until a performance action"}.</p>
       <p className="hint">All performer actions retain the final flash limit. After a performance action, the cap stays on until effects settle and safe mode is turned on and deliberately off again. Strobe runs at two cycles per second and is unavailable in safe mode.</p>
       <div className="performance-pads">{PADS.slice(5).map(padButton)}</div>
       <p className="hint">Hold is momentary by touch or LT; activate it again to release when using A or a keyboard. Freeze is a toggle.</p>

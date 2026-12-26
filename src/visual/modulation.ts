@@ -24,7 +24,7 @@ export function parameters(preset: Preset): Parameter[] {
   add("colour.hue", "Hue", "colour", preset.colour.hue, 0, 1);
   add("colour.saturation", "Saturation", "colour", preset.colour.saturation, 0, 1);
   add("colour.lightness", "Lightness", "colour", preset.colour.lightness, 0.05, 0.8);
-  for (const [key, min, max] of [["zoom", .98, 1.02], ["rotate", -.02, .02], ["swirl", -.03, .03], ["decay", 0, .98]] as const)
+  for (const [key, min, max] of [["zoom", .98, 1.02], ["rotate", -.02, .02], ["swirl", -.03, .03], ["decay", 0, .98], ["offsetX", -.1, .1], ["offsetY", -.1, .1], ["centerX", 0, 1], ["centerY", 0, 1]] as const)
     add(`feedback.${key}`, key, "feedback", preset.feedback[key], min, max);
   for (const [index, channel] of ["red", "green", "blue"].entries())
     add(`feedback.tint.${channel}`, `Tint ${channel}`, "feedback", parseInt(preset.feedback.tint.slice(1 + index * 2, 3 + index * 2), 16) / 255, 0, 1);
