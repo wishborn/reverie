@@ -439,6 +439,7 @@ export default function App() {
   const captureControls = (audio.state.capturing || audio.state.status === "requesting" || audio.state.status === "needs-gesture" || audio.state.status === "running") && <>
     {(audio.state.capturing || audio.state.status === "requesting" || audio.state.status === "needs-gesture" || (audio.state.status === "running" && audio.state.sharing !== "not-live")) && <CaptureIndicator state={audio.state} onStop={() => audio.input.stop()} onResume={audio.resume} onSharingChange={() => sharedAudio.setSharing(false, true)} />}
     {audio.state.status === "running" && <Switch label="Let my agent hear" checked={audioSharing} onClick={event => { if ((event.target as HTMLElement).closest('button[role="switch"]')) sharedAudio.setSharing(!sharedAudio.enabled, event.nativeEvent.isTrusted); }} />}
+    {audio.state.status === "running" && !audioSharing && <p>To enable, click, tap, or use Enter or Space.</p>}
     {audioSharing && <p>Audio measurements are available to your connected agent.</p>}
   </>;
   return <main ref={experience} className="experience" onClick={event => { if (uiHidden && !(event.target as HTMLElement).closest("button")) setUiHidden(false); }}>
