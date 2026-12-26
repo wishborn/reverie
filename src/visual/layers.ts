@@ -4,14 +4,47 @@ import type { Blend, Layer } from "./preset";
 import type { ModulationEvaluator } from "./modulation";
 import { TIERS, type QualityTier } from "./quality";
 import { SafeGlow } from "./SafeGlow";
+import { compileShader, createShaderUniforms, FRAGMENT_PREFIX, fragmentSource, updateShaderSignals } from "./shader";
 
 export interface LayerRuntime {
   object: any;
   update(signals: Readonly<Signals>, time: number, dt: number, reduced: boolean, quality?: QualityTier): void;
   setOpacity(value: number): void;
+  setSource?(source: string): void;
   dispose(): void;
 }
 const blending = (blend: Blend) => blend === "add" ? THREE.AdditiveBlending : THREE.NormalBlending;
+
+export interface ShaderEnvironment { renderer: any; feedback: () => any; diagnostic: (id: string, message: string) => void }
+function shaderLayer(layer: Extract<Layer, { type: "shader" }>, mod: ModulationEvaluator, env: ShaderEnvironment): LayerRuntime {
+  const intensity = mod.bind(`layers.${layer.id}.params.intensity`), scale = mod.bind(`layers.${layer.id}.params.scale`), motion = mod.bind(`layers.${layer.id}.params.motion`);
+  const uniforms = createShaderUniforms(), geometry = new THREE.PlaneGeometry(2, 2);
+  const vertexShader = "precision highp float; in vec3 position; void main() { gl_Position = vec4(position.xy, 0.0, 1.0); }";
+  // RawShaderMaterial avoids Three injecting declarations that differ from the validation context.
+  const material = new THREE.RawShaderMaterial({ uniforms, vertexShader, glslVersion: THREE.GLSL3, fragmentShader: `${FRAGMENT_PREFIX}void main() { gl_FragColor = vec4(0.0); }`, transparent: true, depthTest: false, depthWrite: false, blending: blending(layer.blend), toneMapped: false });
+  const object = new THREE.Mesh(geometry, material); object.frustumCulled = false;
+  let attempted: string | null = null;
+  function setSource(source: string) {
+    if (attempted === source) return; attempted = source;
+    const error = compileShader(source);
+    if (error) { env.diagnostic(layer.id, error); return; }
+    material.fragmentShader = FRAGMENT_PREFIX + fragmentSource(source); material.needsUpdate = true;
+    env.diagnostic(layer.id, "");
+  }
+  setSource(layer.source);
+  return {
+    object, setSource,
+    update(signals, time, _dt, reduced, quality = TIERS[3]) {
+      updateShaderSignals(uniforms, signals);
+      uniforms.uTime.value = reduced ? 0 : time; uniforms.uIntensity.value = intensity.value;
+      uniforms.uScale.value = scale.value; uniforms.uMotion.value = reduced ? 0 : motion.value;
+      uniforms.uSteps.value = quality.shaderSteps; uniforms.uFeedback.value = env.feedback();
+      env.renderer.getDrawingBufferSize(uniforms.uResolution.value);
+    },
+    setOpacity(value) { uniforms.uLayerOpacity.value = value; },
+    dispose() { geometry.dispose(); material.dispose(); },
+  };
+}
 
 function geometryLayer(layer: Extract<Layer, { type: "geometry" }>, mod: ModulationEvaluator, quality: QualityTier): LayerRuntime {
   const detail = mod.bind(`layers.${layer.id}.params.detail`), bass = mod.bind(`layers.${layer.id}.params.bass`), pulse = mod.bind(`layers.${layer.id}.params.pulse`);
@@ -146,11 +179,13 @@ export const LAYER_FACTORIES = {
   geometry: (layer: Extract<Layer, { type: "geometry" }>, _mobile: boolean, mod: ModulationEvaluator, quality: QualityTier) => geometryLayer(layer, mod, quality),
   particles: (layer: Extract<Layer, { type: "particles" }>, mobile: boolean, mod: ModulationEvaluator) => particleLayer(layer, mobile, mod),
   spectrum: (layer: Extract<Layer, { type: "spectrum" }>, _mobile: boolean, mod: ModulationEvaluator) => spectrumLayer(layer, mod),
+  shader: (layer: Extract<Layer, { type: "shader" }>, _mobile: boolean, mod: ModulationEvaluator, _quality: QualityTier, env: ShaderEnvironment) => shaderLayer(layer, mod, env),
 };
-export function createLayer(layer: Layer, mobile: boolean, mod: ModulationEvaluator, quality: QualityTier = TIERS[3]): LayerRuntime {
+export function createLayer(layer: Layer, mobile: boolean, mod: ModulationEvaluator, quality: QualityTier = TIERS[3], env?: ShaderEnvironment): LayerRuntime {
   switch (layer.type) {
     case "geometry": return LAYER_FACTORIES.geometry(layer, mobile, mod, quality);
     case "particles": return LAYER_FACTORIES.particles(layer, mobile, mod);
     case "spectrum": return LAYER_FACTORIES.spectrum(layer, mobile, mod);
+    case "shader": if (!env) throw new Error("Shader environment required"); return LAYER_FACTORIES.shader(layer, mobile, mod, quality, env);
   }
 }

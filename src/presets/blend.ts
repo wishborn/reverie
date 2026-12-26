@@ -15,7 +15,7 @@ export function blendPresets(from: Preset, to: Preset, progress: number): BlendF
   result.layers = [];
   for (const target of to.layers) {
     const old = source.get(target.id);
-    if (old && old.type === target.type && old.blend === target.blend) {
+    if (old && old.type === target.type && old.blend === target.blend && !(old.type === "shader" && target.type === "shader" && old.source !== target.source)) {
       source.delete(target.id);
       const layer = structuredClone(target); layer.enabled = old.enabled || target.enabled;
       const params = layer.params as unknown as Record<string, number>;

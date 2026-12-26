@@ -4,6 +4,7 @@ import { parameters, setParameter } from "../visual/modulation";
 import { decodePreset, encodePreset } from "./share";
 import { blendPresets, nextIndex } from "./blend";
 import { STARTERS, vary } from "./starters";
+import { SHADER_LOOKS } from "../visual/shaderSources";
 
 describe("preset migration and sharing", () => {
   it("migrates both older v1 shapes and rejects future versions", () => {
@@ -48,6 +49,14 @@ describe("preset changes", () => {
     from.modulation = [{ target: "colour.hue", source: "bass", amount: .8, curve: "linear", min: 0, max: 1, smooth: .1 }];
     to.modulation = [{ ...from.modulation[0], amount: .2 }];
     expect(blendPresets(from, to, .5).preset.modulation[0].amount).toBeCloseTo(.5);
+  });
+  it("cross-dissolves different shader sources with the same layer id", () => {
+    const from = structuredClone(FIRST_LIGHT), to = structuredClone(FIRST_LIGHT);
+    from.layers.push({ id: "custom", type: "shader", enabled: true, blend: "normal", source: SHADER_LOOKS.Metaballs, params: { intensity: .8, scale: 1, motion: 1 } });
+    to.layers.push({ id: "custom", type: "shader", enabled: true, blend: "normal", source: SHADER_LOOKS.Fractal, params: { intensity: .8, scale: 1, motion: 1 } });
+    const frame = blendPresets(from, to, .25);
+    expect(frame.weights.custom).toBe(.25); expect(frame.weights.custom__out).toBe(.75);
+    expect(frame.preset.layers.find(layer => layer.id === "custom__out")).toMatchObject({ source: SHADER_LOOKS.Metaballs });
   });
   it("provides eight distinct looks and variations respect every lock", () => {
     expect(new Set(STARTERS.map(p => JSON.stringify(p.colour))).size).toBeGreaterThanOrEqual(8);

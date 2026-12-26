@@ -12,6 +12,7 @@
   "dependencies": {
     "@particle-academy/fancy-3d": "0.8.0",
     "@particle-academy/fancy-3d-three": "0.6.0",
+    "@particle-academy/fancy-code": "0.18.0",
     "@particle-academy/react-fancy": "6.33.3",
     "react": "19.3.1",
     "react-dom": "19.3.1",

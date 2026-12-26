@@ -1,11 +1,11 @@
 export type QualityMode = "battery" | "balanced" | "max";
 export type Tier = 0 | 1 | 2 | 3;
-export interface QualityTier { scale: number; particles: number; detail: number; bloom: boolean; kaleidoscope: boolean }
+export interface QualityTier { scale: number; particles: number; detail: number; bloom: boolean; kaleidoscope: boolean; shaderSteps: number }
 export const TIERS: readonly QualityTier[] = [
-  { scale: .55, particles: 150, detail: 6, bloom: false, kaleidoscope: false },
-  { scale: .7, particles: 350, detail: 12, bloom: false, kaleidoscope: true },
-  { scale: .85, particles: 1000, detail: 20, bloom: true, kaleidoscope: true },
-  { scale: 1, particles: 3000, detail: 32, bloom: true, kaleidoscope: true },
+  { scale: .55, particles: 150, detail: 6, bloom: false, kaleidoscope: false, shaderSteps: 8 },
+  { scale: .7, particles: 350, detail: 12, bloom: false, kaleidoscope: true, shaderSteps: 16 },
+  { scale: .85, particles: 1000, detail: 20, bloom: true, kaleidoscope: true, shaderSteps: 32 },
+  { scale: 1, particles: 3000, detail: 32, bloom: true, kaleidoscope: true, shaderSteps: 48 },
 ];
 const ceiling: Record<QualityMode, Tier> = { battery: 1, balanced: 2, max: 3 };
 export interface GpuCheck { webgl2: boolean; initial: Tier; mobile: boolean; weak: boolean; maxTexture: number }

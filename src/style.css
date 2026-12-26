@@ -1,6 +1,8 @@
 @import "tailwindcss";
 @import "@particle-academy/react-fancy/styles.css";
+@import "@particle-academy/fancy-code/styles.css";
 @source "../node_modules/@particle-academy/react-fancy/dist";
+@source "../node_modules/@particle-academy/fancy-code/dist";
 @custom-variant dark (&:where(.dark, .dark *));
 
 :root { color-scheme: dark; font-family: Inter, ui-sans-serif, system-ui, sans-serif; color: #f5f3ff; background: #080919; font-synthesis: none; }
@@ -81,3 +83,5 @@ input[type=range] { width: 100%; margin-top: 1.6rem; accent-color: #c3acf9; curs
 .performance-pad { min-height: 4.2rem; font-size: 1rem; }
 .performance-pad[aria-pressed="true"] { outline: 2px solid #c4b5fd; }
 .midi-map { display: flex; align-items: center; justify-content: space-between; gap: .5rem; overflow-wrap: anywhere; padding: .4rem 0; }
+.shader-editor { display: grid; gap: .75rem; min-width: 0; }
+.shader-error { max-height: 12rem; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }

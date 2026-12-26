@@ -70,7 +70,15 @@ export default function App() {
   const [playing, setPlaying] = useState(false);
   const [message, setMessage] = useState("");
   const [preset, setPreset] = useState(() => parsePreset(FIRST_LIGHT));
+  const [shaderDiagnostics, setShaderDiagnostics] = useState<Record<string, string>>({});
+  const onShaderDiagnostic = useCallback((id: string, message: string) => setShaderDiagnostics(value => value[id] === message ? value : { ...value, [id]: message }), []);
+  const onShaderRetry = useCallback((id: string) => setShaderDiagnostics(value => value[id]?.startsWith("Disabled after") ? { ...value, [id]: "" } : value), []);
   const player = usePresetPlayer(source, `${kind}:${fileName}`, preset, setPreset);
+  const onShaderDisable = useCallback((ids: string[]) => {
+    player.stopTransition();
+    setShaderDiagnostics(value => { const next = { ...value }; for (const id of ids) next[id] = "Disabled after sustained slow frames. Enable the layer to retry."; return next; });
+    setPreset(value => ({ ...value, layers: value.layers.map(layer => ids.includes(layer.id) && layer.type === "shader" ? { ...layer, enabled: false } : layer) }));
+  }, [player.stopTransition]);
   const fader = useCrossfader(player, performer);
   const outputs = useOutputs(source);
   useEffect(() => {
@@ -195,16 +203,16 @@ export default function App() {
   const hideUI = () => { setOpen(false); setUiHidden(true); };
   const performance = { mode: qualityMode, setMode: changeMode, tier, gpu, safe, setSafe, wake, fullscreen, toggleFullscreen, hideUI, install, performer, fader, midi, outputs, tap, clearTap, bpm, preset };
   return <main className="experience" onClick={event => { if (uiHidden && !(event.target as HTMLElement).closest("button")) setUiHidden(false); }}>
-    {gpu.webgl2 ? <StageBoundary><Orb source={source} preset={preset} weights={player.weights} governor={governor} safe={safe} onTier={setTier} performer={performer} /></StageBoundary> : <div className="stage-fallback" role="status">WebGL 2 is unavailable. Update your browser or enable hardware acceleration to view the visuals; the controls remain available.</div>}
+    {gpu.webgl2 ? <StageBoundary><Orb source={source} preset={preset} weights={player.weights} governor={governor} safe={safe} onTier={setTier} performer={performer} onShaderDiagnostic={onShaderDiagnostic} onShaderDisable={onShaderDisable} /></StageBoundary> : <div className="stage-fallback" role="status">WebGL 2 is unavailable. Update your browser or enable hardware acceleration to view the visuals; the controls remain available.</div>}
     <div className="ambient-ring" aria-hidden="true" />
     <header className="masthead" hidden={uiHidden}><div className="mark" aria-hidden="true">✳</div><div><div className="brand">REVERIE</div><div className="eyebrow">A SPACE FOR SOUND</div></div></header>
     <button ref={launcher} className="controls-trigger" hidden={open || uiHidden} onClick={() => setOpen(true)} aria-label="Open controls" aria-expanded={open}>☰ <span>Controls</span></button>
     <div className="caption" hidden={uiHidden} aria-hidden="true"><span className="caption-line" /> <div><span className="caption-title">{preset.name.toUpperCase()}</span><span className="caption-sub">{kind === "fake" ? `SYNTHETIC PULSE · ${bpm} BPM` : fileName || "SELECT AN AUDIO FILE"}</span></div></div>
     {appMessage && <div className="global-error" role="alert" hidden={uiHidden}>{appMessage} <button onClick={() => setAppMessage("")}>Dismiss</button></div>}
     <div className="sr-only" role="status" aria-live="polite">Preset: {preset.name}. Source: {kind === "fake" ? `synthetic pulse, ${bpm} beats per minute` : fileName || "file, none selected"}. Safe mode {safe ? "on" : "off"}.</div>
-    <div className="safety-note" hidden={uiHidden}>{safe ? "SAFE MODE ON · LIMITED BRIGHTNESS" : "SAFE MODE OFF"}</div>
+    <div className="safety-note" hidden={uiHidden}>{safe ? "SAFE MODE ON · LIMITED BRIGHTNESS" : preset.layers.some(layer => layer.type === "shader" && layer.enabled) ? "SHADER FLASH LIMITER ON" : "SAFE MODE OFF"}</div>
     {uiHidden && <button className="show-ui" onClick={() => setUiHidden(false)}>Show UI</button>}
-    <ControlPanel open={open} close={() => setOpen(false)} small={small} tab={tab} setTab={setTab} preset={preset} setPreset={setPreset} player={player} performance={performance} audio={<>
+    <ControlPanel open={open} close={() => setOpen(false)} small={small} tab={tab} setTab={setTab} preset={preset} setPreset={setPreset} player={player} performance={performance} shaderDiagnostics={shaderDiagnostics} onShaderRetry={onShaderRetry} audio={<>
       <Select label="Sound source" list={[{value:"fake",label:"Fake"},{value:"file",label:"File"}]} value={kind} onValueChange={v => choose(v as "fake" | "file")} />
       {kind === "fake" ? <><Slider label="Tempo (BPM)" min={40} max={200} step={1} value={bpm} showValue onValueChange={tempo} /><p className="hint">A quiet rhythm, made for exploring.</p></> : <>
         <input ref={input} className="file-input" type="file" accept="audio/*" onChange={load} tabIndex={-1} aria-label="Choose an audio file" />
