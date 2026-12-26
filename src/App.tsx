@@ -5,6 +5,13 @@ import { FakeSource } from "./audio/FakeSource";
 import { FileSource } from "./audio/FileSource";
 import { SilentSource } from "./audio/SilentSource";
 import type { SignalSource } from "./audio/SignalSource";
+import { Performer, PADS, type Pad } from "./perform/performer";
+import { TapTempo } from "./perform/tapTempo";
+import { useCrossfader } from "./perform/useCrossfader";
+import { usePerformerGamepad } from "./perform/usePerformerGamepad";
+import { useMidi } from "./perform/useMidi";
+import { useOutputs } from "./perform/useOutputs";
+import { defaultLink, parameters, setParameter } from "./visual/modulation";
 import { useWakeLock } from "./useWakeLock";
 import { checkGpu, QualityGovernor, type QualityMode } from "./visual/quality";
 import { useGamepad } from "./useGamepad";
@@ -34,7 +41,12 @@ export default function App() {
   const [governor] = useState(() => new QualityGovernor(gpu.initial, gpu.mobile && gpu.weak));
   const [tier, setTier] = useState(governor.tier);
   const [qualityMode, setQualityMode] = useState<QualityMode>("balanced");
-  const [safe, setSafe] = useState(true);
+  const [safe, setSafeState] = useState(true);
+  const [performer] = useState(() => new Performer());
+  const [, setPerformerRevision] = useState(0);
+  useEffect(() => performer.subscribe(() => setPerformerRevision(value => value + 1)), [performer]);
+  const setSafe = useCallback((next: boolean) => { performer.setSafe(next); setSafeState(next); }, [performer]);
+  const overrideTempo = useRef<number | null>(null), previousTempo = useRef(110), tapClock = useRef(new TapTempo());
   const wake = useWakeLock(gpu.webgl2);
   const changeOpen = useCallback((next: boolean) => { if (next) setUiHidden(false); setOpen(next); }, []);
   const changeMode = useCallback((mode: QualityMode) => { governor.setMode(mode); setQualityMode(mode); setTier(governor.tier); }, [governor]);
@@ -59,6 +71,8 @@ export default function App() {
   const [message, setMessage] = useState("");
   const [preset, setPreset] = useState(() => parsePreset(FIRST_LIGHT));
   const player = usePresetPlayer(source, `${kind}:${fileName}`, preset, setPreset);
+  const fader = useCrossfader(player, performer);
+  const outputs = useOutputs(source);
   useEffect(() => {
     const match = /^#preset=([A-Za-z0-9_-]+)$/.exec(location.hash);
     if (match) decodePreset(match[1]).then(setPreset).catch(() => setAppMessage("This preset link is invalid or unsupported."));
@@ -76,6 +90,63 @@ export default function App() {
     setBpm(next);
     if (source.current instanceof FakeSource) source.current.setBpm(next);
   }, []);
+  const setPerformanceTempo = useCallback((next: number) => {
+    performer.protect();
+    if (overrideTempo.current === null) previousTempo.current = bpm;
+    overrideTempo.current = next; tempo(next);
+    if (source.current instanceof FileSource) source.current.setTempoOverride(next);
+  }, [performer, bpm, tempo]);
+  const tap = useCallback(() => { const value = tapClock.current.tap(window.performance.now()); if (value !== null) setPerformanceTempo(value); }, [setPerformanceTempo]);
+  const clearTap = useCallback(() => {
+    tapClock.current.reset();
+    if (overrideTempo.current === null) return;
+    overrideTempo.current = null; tempo(previousTempo.current);
+    if (source.current instanceof FileSource) source.current.setTempoOverride(null);
+  }, [tempo]);
+  usePerformerGamepad(performer, tap, fader.setValue);
+  useEffect(() => {
+    const keys: Record<string, Pad> = { Digit1: "flash", Digit2: "strobe", Digit3: "cut", Digit4: "burst", Digit5: "freeze", KeyK: "blackout" };
+    const down = (event: KeyboardEvent) => {
+      if (event.ctrlKey || event.altKey || event.metaKey || event.repeat || event.target instanceof HTMLInputElement || event.target instanceof HTMLSelectElement || event.target instanceof HTMLTextAreaElement || (event.target instanceof HTMLElement && event.target.isContentEditable)) return;
+      if (event.code === "Space" && event.target instanceof HTMLButtonElement) return;
+      if (event.code === "Space") { event.preventDefault(); performer.act("hold", true); }
+      else if (event.code === "KeyT") tap(); else if (keys[event.code]) performer.act(keys[event.code]);
+    };
+    const up = (event: KeyboardEvent) => { if (event.code === "Space") performer.act("hold", false); };
+    const blur = () => performer.act("hold", false);
+    window.addEventListener("keydown", down); window.addEventListener("keyup", up); window.addEventListener("blur", blur);
+    return () => { window.removeEventListener("keydown", down); window.removeEventListener("keyup", up); window.removeEventListener("blur", blur); };
+  }, [performer, tap]);
+  const dispatchMidi = useCallback((target: string, amount: number, pressed: boolean) => {
+    if (target === "action:tap") { if (pressed) tap(); return; }
+    if (target.startsWith("pad:")) {
+      const pad = target.slice(4) as Pad;
+      if (PADS.includes(pad)) performer.act(pad, pressed);
+      return;
+    }
+    performer.protect();
+    if (target === "slider:tempo") { setPerformanceTempo(Math.round(40 + amount * 160)); return; }
+    if (target === "slider:beats") { player.setBeats(Math.round(1 + amount * 31)); return; }
+    if (target === "slider:bars") { player.setBars(Math.round(1 + amount * 31)); return; }
+    if (target === "slider:crossfader") { fader.setValue(amount); return; }
+    if (target.startsWith("slider:base:")) { const key = target.slice(12); setPreset(value => { const p = parameters(value).find(item => item.target === key); return p ? setParameter(value, key, p.min + amount * (p.max - p.min)) : value; }); return; }
+    if (target.startsWith("slider:mod:")) {
+      const [, , field, ...parts] = target.split(":"), key = parts.join(":");
+      setPreset(value => {
+        const p = parameters(value).find(item => item.target === key); if (!p) return value;
+        const index = value.modulation.findIndex(item => item.target === key), link = index < 0 ? defaultLink(p) : value.modulation[index];
+        const next = { ...link };
+        if (field === "amount") next.amount = -1 + amount * 2;
+        else if (field === "smooth") next.smooth = amount * 5;
+        else if (field === "min") next.min = Math.min(next.max, p.min + amount * (p.max - p.min));
+        else if (field === "max") next.max = Math.max(next.min, p.min + amount * (p.max - p.min));
+        else return value;
+        const modulation = value.modulation.slice(); if (index < 0) modulation.push(next); else modulation[index] = next;
+        return { ...value, modulation };
+      });
+    }
+  }, [performer, tap, setPerformanceTempo, player.setBeats, player.setBars, fader.setValue]);
+  const midi = useMidi(dispatchMidi);
   const switchTab = useCallback((direction: number) => {
     setTab(current => TABS[(TABS.indexOf(current) + direction + TABS.length) % TABS.length]);
     requestAnimationFrame(() => document.querySelector<HTMLElement>("[data-react-fancy-drawer] [role=tab][aria-selected=true]")?.focus());
@@ -104,6 +175,7 @@ export default function App() {
     const token = ++serial.current;
     try {
       const next = new FileSource(file);
+      if (overrideTempo.current !== null) next.setTempoOverride(overrideTempo.current);
       source.current.dispose(); source.current = next;
       setFileName(file.name); setMessage(""); setPlaying(false);
       next.audio.addEventListener("ended", () => { if (serial.current === token) setPlaying(false); });
@@ -121,9 +193,9 @@ export default function App() {
     catch { if (serial.current === token) setMessage("Playback couldn't start. Check the file and try again."); }
   }
   const hideUI = () => { setOpen(false); setUiHidden(true); };
-  const performance = { mode: qualityMode, setMode: changeMode, tier, gpu, safe, setSafe, wake, fullscreen, toggleFullscreen, hideUI, install };
+  const performance = { mode: qualityMode, setMode: changeMode, tier, gpu, safe, setSafe, wake, fullscreen, toggleFullscreen, hideUI, install, performer, fader, midi, outputs, tap, clearTap, bpm, preset };
   return <main className="experience" onClick={event => { if (uiHidden && !(event.target as HTMLElement).closest("button")) setUiHidden(false); }}>
-    {gpu.webgl2 ? <StageBoundary><Orb source={source} preset={preset} weights={player.weights} governor={governor} safe={safe} onTier={setTier} /></StageBoundary> : <div className="stage-fallback" role="status">WebGL 2 is unavailable. Update your browser or enable hardware acceleration to view the visuals; the controls remain available.</div>}
+    {gpu.webgl2 ? <StageBoundary><Orb source={source} preset={preset} weights={player.weights} governor={governor} safe={safe} onTier={setTier} performer={performer} /></StageBoundary> : <div className="stage-fallback" role="status">WebGL 2 is unavailable. Update your browser or enable hardware acceleration to view the visuals; the controls remain available.</div>}
     <div className="ambient-ring" aria-hidden="true" />
     <header className="masthead" hidden={uiHidden}><div className="mark" aria-hidden="true">✳</div><div><div className="brand">REVERIE</div><div className="eyebrow">A SPACE FOR SOUND</div></div></header>
     <button ref={launcher} className="controls-trigger" hidden={open || uiHidden} onClick={() => setOpen(true)} aria-label="Open controls" aria-expanded={open}>☰ <span>Controls</span></button>

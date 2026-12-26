@@ -36,6 +36,11 @@ describe("file source", () => {
     expect(events).toContain("beat");
     expect(source.read(0.1)).toBe(signal);
     expect(events.filter((event) => event === "beat")).toHaveLength(1);
+    events.length = 0;
+    source.setTempoOverride(120); source.read(.2); source.read(.69); source.read(.71);
+    expect(events.filter(event => event === "beat")).toHaveLength(2);
+    expect(source.read(.72).bpm).toBe(120);
+    source.setTempoOverride(null);
     active = false;
     source.read(1); source.read(3.1); source.read(4);
     expect(events.filter((event) => event === "silence")).toHaveLength(1);

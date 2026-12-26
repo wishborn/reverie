@@ -2,8 +2,7 @@ import { Accordion, Button, ColorPicker, Drawer, Select, Tabs } from "@particle-
 import type { ReactNode } from "react";
 import { defaultLink, parameters, setParameter, type ModulationEntry } from "../visual/modulation";
 import type { Layer, PostEffect, Preset } from "../visual/preset";
-import { PerformancePanel } from "./PerformancePanel";
-import type { GpuCheck, QualityMode, Tier } from "../visual/quality";
+import { PerformancePanel, type PerformanceProps } from "./PerformancePanel";
 import { PresetsPanel } from "./PresetsPanel";
 import type { PresetPlayer } from "../presets/usePresetPlayer";
 import { ParameterControl } from "./ParameterControl";
@@ -12,7 +11,7 @@ export const TABS = ["Audio", "Layers", "Camera", "Colour", "Effects", "Modulati
 export function ControlPanel({ open, close, small, tab, setTab, preset, setPreset, audio, player, performance }: {
   open: boolean; close: () => void; small: boolean; tab: string; setTab: (v: string) => void;
   preset: Preset; setPreset: React.Dispatch<React.SetStateAction<Preset>>; audio: ReactNode; player: PresetPlayer;
-  performance: { mode: QualityMode; setMode: (mode: QualityMode) => void; tier: Tier; gpu: GpuCheck; safe: boolean; setSafe: (safe: boolean) => void; wake: string; fullscreen: boolean; toggleFullscreen: () => void; hideUI: () => void; install?: () => void };
+  performance: PerformanceProps;
 }) {
   const descriptors = parameters(preset);
   function updateLink(target: string, changes: Partial<ModulationEntry>) {

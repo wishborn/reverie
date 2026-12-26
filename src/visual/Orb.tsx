@@ -4,11 +4,12 @@ import * as THREE from "three";
 import type { SignalSource } from "../audio/SignalSource";
 import { createLayer, type LayerRuntime } from "./layers";
 import { createPipeline } from "./pipeline";
+import type { Performer } from "../perform/performer";
 import type { QualityGovernor, Tier } from "./quality";
 import { ModulationEvaluator } from "./modulation";
 import type { Layer, Preset } from "./preset";
 
-function LayerStack({ source, preset, weights, governor, safe, onTier }: { source: RefObject<SignalSource>; preset: Preset; weights?: Record<string, number>; governor: QualityGovernor; safe: boolean; onTier: (tier: Tier) => void }) {
+function LayerStack({ source, preset, weights, governor, safe, onTier, performer }: { source: RefObject<SignalSource>; preset: Preset; weights?: Record<string, number>; governor: QualityGovernor; safe: boolean; onTier: (tier: Tier) => void; performer: Performer }) {
   const { scene, camera, renderer, controls, canvas, onFrame } = useStage();
   const current = useRef(preset); current.current = preset;
   const currentWeights = useRef(weights); currentWeights.current = weights;
@@ -52,7 +53,8 @@ function LayerStack({ source, preset, weights, governor, safe, onTier }: { sourc
     const pipeline = createPipeline(renderer, scene, camera, current.current, mod);
     controls.autoRotate = !reduced.matches; controls.autoRotateSpeed = 0.35;
     controls.enableZoom = false; controls.enablePan = false;
-    let lastTime = performance.now() / 1000;
+    let lastTime = performance.now() / 1000, lastCut = performer.cut;
+    const cutAxis = new THREE.Vector3(0, 1, 0);
     const unsubscribe = onFrame(() => {
       const now = performance.now() / 1000, frame = now - lastTime; lastTime = now;
       if (document.hidden) { governor.reset(); return; }
@@ -63,6 +65,11 @@ function LayerStack({ source, preset, weights, governor, safe, onTier }: { sourc
       if (previousPreset !== current.current) { previousPreset = current.current; mod.configure(current.current); }
       if (previous !== current.current.layers) reconcile(current.current.layers);
       mod.evaluate(signals, dt);
+      if (performer.cut !== lastCut) {
+        lastCut = performer.cut;
+        camera.position.sub(controls.target).applyAxisAngle(cutAxis, Math.PI / 2).add(controls.target);
+        camera.lookAt(controls.target);
+      }
       controls.autoRotateSpeed = orbit.value;
       camera.position.sub(controls.target).setLength(distance.value).add(controls.target);
       for (const layer of layers) {
@@ -70,7 +77,7 @@ function LayerStack({ source, preset, weights, governor, safe, onTier }: { sourc
         layer.runtime.setOpacity(weight);
         if (layer.runtime.object.visible && weight > 0) layer.runtime.update(signals, now, dt, reduced.matches, governor.settings);
       }
-      pipeline.update(current.current, signals, now, dt, reduced.matches, governor.settings, currentSafe.current);
+      pipeline.update(current.current, signals, now, dt, reduced.matches, governor.settings, currentSafe.current, performer);
       controls.autoRotate = !reduced.matches;
     });
     return () => {
@@ -79,10 +86,10 @@ function LayerStack({ source, preset, weights, governor, safe, onTier }: { sourc
       controls.autoRotate = false;
       scene.background = previousBackground;
     };
-  }, [scene, camera, renderer, controls, canvas, onFrame, source, governor, onTier]);
+  }, [scene, camera, renderer, controls, canvas, onFrame, source, governor, onTier, performer]);
   return null;
 }
 
-export function Orb({ source, preset, weights, governor, safe, onTier }: { source: RefObject<SignalSource>; preset: Preset; weights?: Record<string, number>; governor: QualityGovernor; safe: boolean; onTier: (tier: Tier) => void }) {
-  return <Stage cameraRadius={5.5} cameraTarget={[0, 0, 0]} clearColor="#080919" fullscreenButton={false} className="stage"><LayerStack source={source} preset={preset} weights={weights} governor={governor} safe={safe} onTier={onTier} /></Stage>;
+export function Orb({ source, preset, weights, governor, safe, onTier, performer }: { source: RefObject<SignalSource>; preset: Preset; weights?: Record<string, number>; governor: QualityGovernor; safe: boolean; onTier: (tier: Tier) => void; performer: Performer }) {
+  return <Stage cameraRadius={5.5} cameraTarget={[0, 0, 0]} clearColor="#080919" fullscreenButton={false} className="stage"><LayerStack source={source} preset={preset} weights={weights} governor={governor} safe={safe} onTier={onTier} performer={performer} /></Stage>;
 }
