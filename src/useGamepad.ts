@@ -1,6 +1,6 @@
 import { useEffect, useRef, type RefObject } from "react";
 const BUTTONS = [0, 1, 4, 5, 12, 13, 14, 15];
-const selector = "[data-react-fancy-drawer] button:not(:disabled), [data-react-fancy-drawer] input:not(:disabled):not([type=file]), [data-react-fancy-drawer] select:not(:disabled)";
+const selector = "[data-react-fancy-drawer] button:not(:disabled), [data-react-fancy-drawer] input:not(:disabled):not([type=file]), [data-react-fancy-drawer] select:not(:disabled), [data-react-fancy-drawer] textarea:not(:disabled)";
 export function useGamepad(open: boolean, setOpen: (open: boolean) => void, switchTab: (direction: number) => void, launcher: RefObject<HTMLButtonElement | null>) {
   const was = useRef(BUTTONS.map(() => false));
   useEffect(() => {

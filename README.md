@@ -20,6 +20,14 @@ Choose a beat count for transitions and add looks to the playlist; its bar timin
 
 Preset schema version 2 adds tags, palette and parameter locks. Version 1 scenes migrate automatically when imported or loaded from a share link. Files and links are validated and limited in size before rendering. Playlists are stored locally in browser storage; clearing site data removes the local library and playlist.
 
+## Shader layers
+
+In Layers, add a shader and choose SDF shapes, beat-merging metaballs, a kaleidoscopic fractal or volumetric fog. Each is editable GLSL, with intensity, scale and motion controls that can be modulated. Apply compiles the draft in WebGL; errors are shown inline and the last working shader stays visible. Shaders are saved in preset files and share links. Source is limited to 8 KiB and treated as text, not script.
+
+Write `void main()` and set `gl_FragColor`. Available uniforms are `uBass`, `uMid`, `uTreble`, `uLevel`, `uBeat`, `uBeatPhase`, `uBpm`, `uBpmConfidence`, `uKick`, `uSnare`, `uHat`, `uBrightness`, `uFlux`, `uTime`, `uResolution`, `uFeedback`, `uSteps`, `uIntensity`, `uScale` and `uMotion`. Feedback is the preceding limited output. For performance, preprocessor directives, while/do loops and output parameters are disabled. A shader may have one `for` loop, counting from zero to at most 48 and beginning `if (i >= uSteps) break;`; the quality tier sets the actual step limit.
+
+Shader output always passes through the final flash limiter, including when safe mode is off. Sustained slow frames lower quality, and if the lowest tier remains slow, enabled shaders are disabled; enable them again to retry. This limits common overloads, but a graphics driver can still stall on an expensive shader or compilation. Performance varies with GPU and browser.
+
 ## Quality, safety and offline use
 
 The Performance tab offers Battery saver, Balanced and Max as upper bounds. At startup Reverie checks WebGL 2 and device capabilities without collecting a GPU identity. The governor watches frame intervals: sustained slow frames lower render scale, particle count, sphere detail and, at the lowest tiers, post effects; sustained headroom raises the tier more slowly. It targets 60 fps, or 30 on a weak phone. Thermal throttling is inferred from falling frame rate; browsers do not expose device temperature. The target is not guaranteed on hardware that is too slow even at the lowest tier.

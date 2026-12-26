@@ -10,7 +10,7 @@ describe("layer registry and saved preset validation", () => {
     const parsed = parsePreset(JSON.parse(JSON.stringify(FIRST_LIGHT)));
     expect(parsed).toEqual(FIRST_LIGHT);
     expect(parsed.layers).not.toBe(FIRST_LIGHT.layers);
-    expect(Object.keys(LAYER_REGISTRY).sort()).toEqual(["geometry", "particles", "spectrum"]);
+    expect(Object.keys(LAYER_REGISTRY).sort()).toEqual(["geometry", "particles", "shader", "spectrum"]);
     expect(Object.keys(LAYER_FACTORIES).sort()).toEqual(Object.keys(LAYER_REGISTRY).sort());
     const mod = new ModulationEvaluator(); mod.configure(parsed);
     for (const definition of parsed.layers) {
@@ -23,7 +23,7 @@ describe("layer registry and saved preset validation", () => {
     const bad = structuredClone(FIRST_LIGHT);
     bad.layers[1].id = bad.layers[0].id;
     expect(() => parsePreset(bad)).toThrow(/duplicate/);
-    expect(() => parsePreset({ ...FIRST_LIGHT, layers: [{ ...FIRST_LIGHT.layers[0], type: "shader" }] })).toThrow(/unknown layer/);
+    expect(() => parsePreset({ ...FIRST_LIGHT, layers: [{ ...FIRST_LIGHT.layers[0], type: "unknown" }] })).toThrow(/unknown layer/);
     expect(() => parsePreset({ ...FIRST_LIGHT, layers: [{ ...FIRST_LIGHT.layers[1], params: { count: 1e9, size: 0.02, speed: 0.2 } }] })).toThrow(/range/);
     expect(() => parsePreset({ ...FIRST_LIGHT, layers: [{ ...FIRST_LIGHT.layers[0], blend: "screen" }] })).toThrow(/blend/);
   });

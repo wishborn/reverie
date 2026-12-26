@@ -234,6 +234,7 @@ export function createPipeline(renderer: any, scene: any, camera: any, preset: P
   }
   renderer.render = renderHook;
   return {
+    feedbackTexture() { return history.read.texture; },
     update(current: Preset, signals: Readonly<Signals>, time: number, dt: number, reduced: boolean, quality: QualityTier, safe: boolean, performer: Performer) {
       delta = Math.max(0, Math.min(dt, 0.1));
       renderer.getDrawingBufferSize(size);

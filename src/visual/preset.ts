@@ -1,9 +1,11 @@
 import { parameters, validateModulation, type ModulationEntry } from "./modulation";
+import { validateShaderSource } from "./shader";
 export type Blend = "normal" | "add";
 export type Layer =
   | { id: string; type: "geometry"; enabled: boolean; blend: Blend; params: { detail: number; bass: number; pulse: number } }
   | { id: string; type: "particles"; enabled: boolean; blend: Blend; params: { count: number; size: number; speed: number } }
-  | { id: string; type: "spectrum"; enabled: boolean; blend: Blend; params: { bars: number; radius: number } };
+  | { id: string; type: "spectrum"; enabled: boolean; blend: Blend; params: { bars: number; radius: number } }
+  | { id: string; type: "shader"; enabled: boolean; blend: Blend; source: string; params: { intensity: number; scale: number; motion: number } };
 export type PostEffect =
   | { type: "bloom"; enabled: boolean; params: { strength: number; radius: number; threshold: number } }
   | { type: "kaleidoscope"; enabled: boolean; params: { segments: number } };
@@ -38,6 +40,7 @@ export const LAYER_REGISTRY = {
   geometry: { detail: { min: 4, max: 32, integer: true }, bass: { min: 0, max: 0.3 }, pulse: { min: 0, max: 0.2 } },
   particles: { count: { min: 1, max: 3000, integer: true }, size: { min: 0.005, max: 0.1 }, speed: { min: 0, max: 1 } },
   spectrum: { bars: { min: 8, max: 128, integer: true }, radius: { min: 1.4, max: 3 } },
+  shader: { intensity: { min: 0, max: 1 }, scale: { min: 0.5, max: 2 }, motion: { min: 0, max: 2 } },
 } satisfies Record<Layer["type"], Record<string, Rule>>;
 
 function object(value: unknown, label: string): Record<string, unknown> {
@@ -71,11 +74,16 @@ export function parsePreset(input: unknown): Preset {
   const ids = new Set<string>();
   for (const raw of p.layers) {
     const l = object(raw, "layer");
-    keys(l, ["id", "type", "enabled", "blend", "params"], "layer");
+    keys(l, l.type === "shader" ? ["id", "type", "enabled", "blend", "params", "source"] : ["id", "type", "enabled", "blend", "params"], "layer");
     if (typeof l.id !== "string" || !/^[a-zA-Z0-9_-]{1,64}$/.test(l.id) || ids.has(l.id)) throw new Error("invalid or duplicate layer id");
     ids.add(l.id); flag(l.enabled, "layer.enabled");
     if (l.blend !== "normal" && l.blend !== "add") throw new Error("invalid layer blend");
     if (typeof l.type !== "string" || !Object.hasOwn(LAYER_REGISTRY, l.type)) throw new Error("unknown layer type");
+    if (l.type === "shader") {
+      if (typeof l.source !== "string") throw new Error("shader source must be text");
+      const error = validateShaderSource(l.source);
+      if (error) throw new Error(error);
+    }
     fields(l.params, LAYER_REGISTRY[l.type as keyof typeof LAYER_REGISTRY], `layer.${l.type}`);
   }
   const f = object(p.feedback, "feedback"); keys(f, ["enabled", "blend", "zoom", "rotate", "swirl", "decay", "tint"], "feedback"); flag(f.enabled, "feedback.enabled");

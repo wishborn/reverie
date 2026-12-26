@@ -8,8 +8,10 @@ import type { Performer } from "../perform/performer";
 import type { QualityGovernor, Tier } from "./quality";
 import { ModulationEvaluator } from "./modulation";
 import type { Layer, Preset } from "./preset";
+import { ShaderWatchdog } from "./shader";
 
-function LayerStack({ source, preset, weights, governor, safe, onTier, performer }: { source: RefObject<SignalSource>; preset: Preset; weights?: Record<string, number>; governor: QualityGovernor; safe: boolean; onTier: (tier: Tier) => void; performer: Performer }) {
+type Props = { source: RefObject<SignalSource>; preset: Preset; weights?: Record<string, number>; governor: QualityGovernor; safe: boolean; onTier: (tier: Tier) => void; performer: Performer; onShaderDiagnostic: (id: string, message: string) => void; onShaderDisable: (ids: string[]) => void };
+function LayerStack({ source, preset, weights, governor, safe, onTier, performer, onShaderDiagnostic, onShaderDisable }: Props) {
   const { scene, camera, renderer, controls, canvas, onFrame } = useStage();
   const current = useRef(preset); current.current = preset;
   const currentWeights = useRef(weights); currentWeights.current = weights;
@@ -30,6 +32,10 @@ function LayerStack({ source, preset, weights, governor, safe, onTier, performer
     }
     applyQuality();
     const mod = new ModulationEvaluator(); mod.configure(current.current);
+    const pipeline = createPipeline(renderer, scene, camera, current.current, mod);
+    const env = { renderer, feedback: pipeline.feedbackTexture, diagnostic: onShaderDiagnostic };
+    const watchdog = new ShaderWatchdog();
+    const suppressed = new Set<string>();
     const distance = mod.bind("camera.radius"), orbit = mod.bind("camera.orbitSpeed");
     let previousPreset = current.current;
     let previous: Layer[] | null = null;
@@ -40,9 +46,11 @@ function LayerStack({ source, preset, weights, governor, safe, onTier, performer
         const signature = JSON.stringify([definition.type, definition.blend]);
         let entry = remaining.get(definition.id);
         if (entry && entry.signature !== signature) { scene.remove(entry.runtime.object); entry.runtime.dispose(); entry = undefined; }
-        if (!entry) { entry = { id: definition.id, signature, runtime: createLayer(definition, mobile, mod, governor.settings) }; scene.add(entry.runtime.object); }
+        if (!entry) { entry = { id: definition.id, signature, runtime: createLayer(definition, mobile, mod, governor.settings, env) }; scene.add(entry.runtime.object); }
         remaining.delete(definition.id);
-        entry.runtime.object.visible = definition.enabled;
+        if (!definition.enabled) suppressed.delete(definition.id);
+        entry.runtime.object.visible = definition.enabled && !suppressed.has(definition.id);
+        if (definition.type === "shader") entry.runtime.setSource?.(definition.source);
         entry.runtime.object.renderOrder = index;
         return entry;
       });
@@ -50,15 +58,25 @@ function LayerStack({ source, preset, weights, governor, safe, onTier, performer
       layers = next; previous = definitions;
     }
     reconcile(current.current.layers);
-    const pipeline = createPipeline(renderer, scene, camera, current.current, mod);
     controls.autoRotate = !reduced.matches; controls.autoRotateSpeed = 0.35;
     controls.enableZoom = false; controls.enablePan = false;
     let lastTime = performance.now() / 1000, lastCut = performer.cut;
     const cutAxis = new THREE.Vector3(0, 1, 0);
     const unsubscribe = onFrame(() => {
       const now = performance.now() / 1000, frame = now - lastTime; lastTime = now;
-      if (document.hidden) { governor.reset(); return; }
+      if (document.hidden) { governor.reset(); watchdog.reset(); return; }
       governor.observe(frame * 1000);
+      const hasShader = current.current.layers.some(layer => layer.type === "shader" && layer.enabled && !suppressed.has(layer.id));
+      if (hasShader) {
+        performer.protect();
+        const decision = watchdog.observe(frame * 1000, governor.tier, governor.targetFps);
+        if (decision === "downshift") { governor.tier = 0; governor.reset(); }
+        if (decision === "disable") {
+          const ids = current.current.layers.filter(layer => layer.type === "shader" && layer.enabled && !suppressed.has(layer.id)).map(layer => layer.id);
+          for (const entry of layers) if (ids.includes(entry.id)) { suppressed.add(entry.id); entry.runtime.object.visible = false; }
+          onShaderDisable(ids);
+        }
+      } else watchdog.reset();
       if (appliedTier !== governor.tier) applyQuality();
       const dt = Math.max(0, Math.min(0.1, frame));
       const signals = source.current.read(now);
@@ -72,12 +90,12 @@ function LayerStack({ source, preset, weights, governor, safe, onTier, performer
       }
       controls.autoRotateSpeed = orbit.value;
       camera.position.sub(controls.target).setLength(distance.value).add(controls.target);
+      pipeline.update(current.current, signals, now, dt, reduced.matches, governor.settings, currentSafe.current, performer);
       for (const layer of layers) {
         const weight = currentWeights.current?.[layer.id] ?? 1;
         layer.runtime.setOpacity(weight);
         if (layer.runtime.object.visible && weight > 0) layer.runtime.update(signals, now, dt, reduced.matches, governor.settings);
       }
-      pipeline.update(current.current, signals, now, dt, reduced.matches, governor.settings, currentSafe.current, performer);
       controls.autoRotate = !reduced.matches;
     });
     return () => {
@@ -86,10 +104,10 @@ function LayerStack({ source, preset, weights, governor, safe, onTier, performer
       controls.autoRotate = false;
       scene.background = previousBackground;
     };
-  }, [scene, camera, renderer, controls, canvas, onFrame, source, governor, onTier, performer]);
+  }, [scene, camera, renderer, controls, canvas, onFrame, source, governor, onTier, performer, onShaderDiagnostic, onShaderDisable]);
   return null;
 }
 
-export function Orb({ source, preset, weights, governor, safe, onTier, performer }: { source: RefObject<SignalSource>; preset: Preset; weights?: Record<string, number>; governor: QualityGovernor; safe: boolean; onTier: (tier: Tier) => void; performer: Performer }) {
-  return <Stage cameraRadius={5.5} cameraTarget={[0, 0, 0]} clearColor="#080919" fullscreenButton={false} className="stage"><LayerStack source={source} preset={preset} weights={weights} governor={governor} safe={safe} onTier={onTier} performer={performer} /></Stage>;
+export function Orb(props: Props) {
+  return <Stage cameraRadius={5.5} cameraTarget={[0, 0, 0]} clearColor="#080919" fullscreenButton={false} className="stage"><LayerStack {...props} /></Stage>;
 }
