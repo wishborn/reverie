@@ -1,55 +1,58 @@
-import { useEffect, type RefObject } from "react";
+import { useEffect, useRef, type RefObject } from "react";
 import { Stage, useStage } from "@particle-academy/fancy-3d-three/react";
-import * as THREE from "three";
 import type { SignalSource } from "../audio/SignalSource";
-import { SafeGlow } from "./SafeGlow";
+import { createLayer, type LayerRuntime } from "./layers";
+import { createPipeline } from "./pipeline";
+import type { Layer, Preset } from "./preset";
 
-function OrbMesh({ source }: { source: RefObject<SignalSource> }) {
-  const { scene, controls, onFrame } = useStage();
+function LayerStack({ source, preset }: { source: RefObject<SignalSource>; preset: Preset }) {
+  const { scene, camera, renderer, controls, canvas, onFrame } = useStage();
+  const current = useRef(preset); current.current = preset;
   useEffect(() => {
     const reduced = window.matchMedia("(prefers-reduced-motion: reduce)");
-    const geometry = new THREE.IcosahedronGeometry(1.25, 5);
-    const positions = geometry.attributes.position;
-    const base = new Float32Array(positions.array);
-    const material = new THREE.MeshStandardMaterial({ color: 0x4230a5, emissive: 0x5535df, emissiveIntensity: 0.32, roughness: 0.4, metalness: 0.25, flatShading: true });
-    const mesh = new THREE.Mesh(geometry, material);
-    scene.add(mesh);
-    controls.autoRotate = !reduced.matches;
-    controls.autoRotateSpeed = 0.35;
-    controls.enableZoom = false;
-    controls.enablePan = false;
-    const safeGlow = new SafeGlow();
+    const mobile = window.matchMedia("(max-width: 640px)").matches;
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, mobile ? 1 : 1.5));
+    const bounds = canvas.getBoundingClientRect();
+    renderer.setSize(Math.max(1, bounds.width), Math.max(1, bounds.height), false);
+    let previous: Layer[] | null = null;
+    let layers: { id: string; signature: string; runtime: LayerRuntime }[] = [];
+    function reconcile(definitions: Layer[]) {
+      const remaining = new Map(layers.map((entry) => [entry.id, entry]));
+      const next = definitions.map((definition, index) => {
+        const signature = JSON.stringify([definition.type, definition.blend, definition.params]);
+        let entry = remaining.get(definition.id);
+        if (entry && entry.signature !== signature) { scene.remove(entry.runtime.object); entry.runtime.dispose(); entry = undefined; }
+        if (!entry) { entry = { id: definition.id, signature, runtime: createLayer(definition, mobile) }; scene.add(entry.runtime.object); }
+        remaining.delete(definition.id);
+        entry.runtime.object.visible = definition.enabled;
+        entry.runtime.object.renderOrder = index;
+        return entry;
+      });
+      for (const entry of remaining.values()) { scene.remove(entry.runtime.object); entry.runtime.dispose(); }
+      layers = next; previous = definitions;
+    }
+    reconcile(current.current.layers);
+    const pipeline = createPipeline(renderer, scene, camera, current.current);
+    controls.autoRotate = !reduced.matches; controls.autoRotateSpeed = 0.35;
+    controls.enableZoom = false; controls.enablePan = false;
     let lastTime = performance.now() / 1000;
-    const frame = () => {
-      const now = performance.now() / 1000;
-      const dt = Math.min(0.1, Math.max(0, now - lastTime)); lastTime = now;
-      const s = source.current.read(now);
-      const calm = reduced.matches;
-      const motionTime = calm ? 0 : now;
-      const deformation = calm ? 0.025 : 0.035 + s.bass * 0.18;
-      for (let i = 0; i < base.length; i += 3) {
-        const x = base[i], y = base[i + 1], z = base[i + 2];
-        const wave = Math.sin(x * 3.4 + motionTime * 0.55) * Math.sin(y * 3.1 + z * 2.3 + motionTime * 0.4);
-        const scale = 1 + deformation * wave;
-        positions.array[i] = x * scale; positions.array[i + 1] = y * scale; positions.array[i + 2] = z * scale;
-      }
-      positions.needsUpdate = true;
-      geometry.computeVertexNormals();
-      const pulse = calm ? 1 : 1 + s.beat * 0.12;
-      mesh.scale.setScalar(pulse);
-      mesh.rotation.y += dt * (calm ? 0 : 0.08);
-      // Limit both the range and rate of luminous changes; the background is constant.
-      const glow = safeGlow.update(s.brightness, now, dt);
-      material.emissiveIntensity = glow;
-      material.emissive.setHSL(0.70 + (glow - 0.28) * (0.035 / 0.12), 0.65, 0.38);
-      controls.autoRotate = !calm;
+    const unsubscribe = onFrame(() => {
+      const now = performance.now() / 1000, dt = Math.max(0.001, Math.min(0.1, now - lastTime)); lastTime = now;
+      const signals = source.current.read(now);
+      if (previous !== current.current.layers) reconcile(current.current.layers);
+      for (const layer of layers) if (layer.runtime.object.visible) layer.runtime.update(signals, now, dt, reduced.matches);
+      pipeline.update(current.current, signals, now, dt, reduced.matches);
+      controls.autoRotate = !reduced.matches;
+    });
+    return () => {
+      unsubscribe(); pipeline.dispose();
+      for (const layer of layers) { scene.remove(layer.runtime.object); layer.runtime.dispose(); }
+      controls.autoRotate = false;
     };
-    const unsubscribe = onFrame(frame);
-    return () => { unsubscribe(); scene.remove(mesh); geometry.dispose(); material.dispose(); controls.autoRotate = false; };
-  }, [controls, onFrame, scene, source]);
+  }, [scene, camera, renderer, controls, canvas, onFrame, source]);
   return null;
 }
 
-export function Orb({ source }: { source: RefObject<SignalSource> }) {
-  return <Stage cameraRadius={4.5} cameraTarget={[0, 0, 0]} clearColor="#080919" fullscreenButton={false} className="stage"><OrbMesh source={source} /></Stage>;
+export function Orb({ source, preset }: { source: RefObject<SignalSource>; preset: Preset }) {
+  return <Stage cameraRadius={5.5} cameraTarget={[0, 0, 0]} clearColor="#080919" fullscreenButton={false} className="stage"><LayerStack source={source} preset={preset} /></Stage>;
 }

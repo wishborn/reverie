@@ -46,6 +46,9 @@ input[type=range] { width: 100%; margin-top: 1.6rem; accent-color: #c3acf9; curs
 .file-input { position: absolute; width: 1px; height: 1px; overflow: hidden; opacity: 0; }
 .file-button, .play-button { margin-top: 1rem; border: 1px solid #665a82; border-radius: .65rem; padding: .85rem 1rem; color: #f3efff; background: #272039; }
 .file-button { display: flex; justify-content: space-between; width: 100%; }.filename { overflow-wrap: anywhere; }.error { color: #fda4af; font-size: .8rem; }
+.effect-list { margin-top: .8rem; border-top: 1px solid #3a344b; }
+.effect-toggle { width: 100%; display: flex; align-items: center; justify-content: space-between; min-height: 3.2rem; padding: .6rem .25rem; border: 0; border-bottom: 1px solid #3a344b; background: transparent; color: #e3daef; text-align: left; font-size: .88rem; }
+.effect-toggle:hover { color: #fff; background: #29213e; }.effect-state { color: #9187a5; font-size: .62rem; letter-spacing: .12em; }.effect-toggle[aria-pressed="true"] .effect-state { color: #cbb8ff; }
 .drawer-bottom { margin-top: 4rem; color: #b7a5ea; font-size: .63rem; font-weight: 700; letter-spacing: .13em; }.drawer-bottom p { color: #938ba3; font-size: .72rem; font-weight: 400; letter-spacing: 0; margin-top: .8rem; }
 .status-dot { display: inline-block; width: .42rem; height: .42rem; border-radius: 50%; background: #bca8f4; margin-right: .4rem; }
 @media (max-width: 640px) { .masthead { top: 1.4rem; left: 1.3rem; }.controls-trigger { top: 1.4rem; right: 1.3rem; }.caption { left: 1.3rem; bottom: 2rem; }.safety-note { display: none; }.drawer-body { padding: 1.5rem !important; }.control-group { margin-top: 2rem; }.drawer-bottom { margin-top: 2rem; } }
