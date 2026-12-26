@@ -49,6 +49,6 @@ export function useMidi(dispatch: (target: string, value: number, pressed: boole
     catch { setStatus("MIDI permission was denied or the device could not be opened."); }
   }, [refresh]);
   useEffect(() => { alive.current = true; return () => { alive.current = false; access.current?.removeEventListener("statechange", refresh); for (const [input, handler] of ports.current) input.removeEventListener("midimessage", handler); ports.current.clear(); }; }, [refresh]);
-  return { mappings, status, learning, connect, learn: setLearning, remove: (target: string) => setMappings(old => old.filter(m => m.target !== target)) };
+  return { mappings, status, learning, connect, learn: setLearning, remove: (target: string) => setMappings(old => old.filter(m => m.target !== target)), replaceMappings: (next: MidiMapping[]) => setMappings(next.filter(validMapping).slice(0, 256)) };
 }
 export type MidiController = ReturnType<typeof useMidi>;

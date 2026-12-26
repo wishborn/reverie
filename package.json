@@ -10,8 +10,10 @@
     "test": "vitest run"
   },
   "dependencies": {
+    "@particle-academy/agent-integrations": "0.71.1",
     "@particle-academy/fancy-3d": "0.8.0",
     "@particle-academy/fancy-3d-three": "0.6.0",
+    "@particle-academy/fancy-cf-relay": "0.3.1",
     "@particle-academy/fancy-code": "0.18.0",
     "@particle-academy/react-fancy": "6.33.3",
     "react": "19.3.1",

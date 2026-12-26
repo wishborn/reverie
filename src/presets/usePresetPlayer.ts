@@ -41,11 +41,13 @@ export function usePresetPlayer(source: RefObject<SignalSource>, sourceKey: stri
     setPlaying(false);
     const frame = crossfadePresets(from, to, amount); setPreset(frame.preset); setWeights(frame.weights);
   }, [setPreset]);
-  const stopTransition = useCallback(() => {
+  const cancelTransition = useCallback(() => {
     transition.current?.done(false); transition.current = null;
-    setWeights(undefined); setPlaying(false);
+    setWeights(undefined);
   }, []);
+  const stopTransition = useCallback(() => { cancelTransition(); setPlaying(false); }, [cancelTransition]);
   const toggleEntry = useCallback((entry: PlaylistEntry) => setPlaylist(old => old.some(item => item.id === entry.id) ? old.filter(item => item.id !== entry.id) : [...old, { id: entry.id, preset: parsePreset(entry.preset) }]), []);
+  const replacePlaylist = useCallback((entries: PlaylistEntry[], shouldPlay: boolean) => { setPlaylist(entries.map(entry => ({ id: entry.id, preset: parsePreset(entry.preset) }))); setPlaying(shouldPlay); }, []);
   useEffect(() => {
     if (playing) nextBeat.current = clock.current.count + bars * 4;
   }, [playing, bars]);
@@ -76,6 +78,6 @@ export function usePresetPlayer(source: RefObject<SignalSource>, sourceKey: stri
     };
     raf = requestAnimationFrame(tick); return () => cancelAnimationFrame(raf);
   }, [load, setPreset]);
-  return { load, crossfade, stopTransition, weights, beats, setBeats, bars, setBars, random, setRandom, playing, setPlaying, playlist, toggleEntry };
+  return { load, crossfade, cancelTransition, stopTransition, replacePlaylist, weights, beats, setBeats, bars, setBars, random, setRandom, playing, setPlaying, playlist, toggleEntry };
 }
 export type PresetPlayer = ReturnType<typeof usePresetPlayer>;

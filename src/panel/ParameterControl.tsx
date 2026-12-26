@@ -35,7 +35,7 @@ export function ParameterControl({ parameter: p, preset, setValue, setLink, setL
     else setLink(p.target, { source: value as ModulationEntry["source"] });
   }
   const label = p.label.charAt(0).toUpperCase() + p.label.slice(1).replace(/([A-Z])/g, " $1").toLowerCase();
-  return <div className="parameter-control">
+  return <div className="parameter-control" data-agent-target={p.target}>
     <Slider label={label} min={p.min} max={p.max} step={p.step} value={p.value} showValue onValueChange={v => setValue(p.target, v)} />
     <div className="modulation-row">
       <Select label={`React to · ${label}`} list={SOURCES.map(value => ({ value, label: value === "none" ? "None" : value === "expression" ? "Expression" : value }))} value={expressionMode ? "expression" : link.source} onValueChange={selectSource} />

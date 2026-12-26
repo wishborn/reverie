@@ -15,4 +15,6 @@ export class TapTempo {
     return Math.max(40, Math.min(200, Math.round(60000 / median)));
   }
   reset() { this.last = null; this.intervals = []; }
+  snapshot() { return { last: this.last, intervals: [...this.intervals] }; }
+  restore(snapshot: { last: number | null; intervals: number[] }) { this.last = snapshot.last; this.intervals = [...snapshot.intervals]; }
 }
