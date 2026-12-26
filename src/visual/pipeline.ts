@@ -4,6 +4,7 @@ import { RenderPass } from "three/addons/postprocessing/RenderPass.js";
 import { ShaderPass } from "three/addons/postprocessing/ShaderPass.js";
 import { UnrealBloomPass } from "three/addons/postprocessing/UnrealBloomPass.js";
 import { Pass, FullScreenQuad } from "three/addons/postprocessing/Pass.js";
+import type { QualityTier } from "./quality";
 import type { ModulationEvaluator } from "./modulation";
 import type { Preset } from "./preset";
 import type { Signals } from "../audio/SignalSource";
@@ -128,10 +129,10 @@ class SafeOutputPass extends Pass {
     this.linearCopy = shader(copyLinear, { tDiffuse: { value: null } });
     this.quad = new FullScreenQuad(this.safe);
   }
-  configure(dt: number) {
+  configure(dt: number, safe: boolean) {
     // RGBA8 cannot represent a sub-1/255 per-frame step at high refresh rates.
     // Accumulate time there and update at up to 30 Hz; half-float keeps full frame rate.
-    const limit = this.limiter.advance(dt);
+    const limit = this.limiter.advance(dt, safe);
     this.shouldUpdate = limit !== null;
     if (limit !== null) this.limit = limit;
   }
@@ -182,21 +183,21 @@ export function createPipeline(renderer: any, scene: any, camera: any, preset: P
   }
   renderer.render = renderHook;
   return {
-    update(current: Preset, signals: Readonly<Signals>, time: number, dt: number, reduced: boolean) {
-      delta = Math.max(0.001, Math.min(dt, 0.1));
+    update(current: Preset, signals: Readonly<Signals>, time: number, dt: number, reduced: boolean, quality: QualityTier, safe: boolean) {
+      delta = Math.max(0, Math.min(dt, 0.1));
       renderer.getDrawingBufferSize(size);
       if (size.x !== width || size.y !== height) {
         width = size.x; height = size.y;
         composer.setSize(width, height); history.resize(renderer, width, height);
       }
-      feedback.configure(current, delta, reduced, mod); safety.configure(delta);
+      feedback.configure(current, delta, reduced, mod); safety.configure(delta, safe);
       if (current.post[0].type !== firstEffect) {
         firstEffect = current.post[0].type;
         composer.passes.splice(2, 2, firstEffect === "bloom" ? bloom : kaleido, firstEffect === "bloom" ? kaleido : bloom);
       }
       for (const effect of current.post) {
-        if (effect.type === "bloom") { bloom.enabled = effect.enabled; bloom.strength = mod.bind("post.bloom.params.strength").value * (0.8 + signals.bass * 0.2); bloom.radius = mod.bind("post.bloom.params.radius").value; bloom.threshold = mod.bind("post.bloom.params.threshold").value; }
-        else { kaleido.enabled = effect.enabled; kaleido.uniforms.uSegments.value = mod.bind("post.kaleidoscope.params.segments").value; kaleido.uniforms.uTurn.value = reduced ? 0 : time * 0.015; }
+        if (effect.type === "bloom") { bloom.enabled = effect.enabled && quality.bloom; bloom.strength = mod.bind("post.bloom.params.strength").value * (0.8 + signals.bass * 0.2); bloom.radius = mod.bind("post.bloom.params.radius").value; bloom.threshold = mod.bind("post.bloom.params.threshold").value; }
+        else { kaleido.enabled = effect.enabled && quality.kaleidoscope; kaleido.uniforms.uSegments.value = mod.bind("post.kaleidoscope.params.segments").value; kaleido.uniforms.uTurn.value = reduced ? 0 : time * 0.015; }
       }
     },
     dispose() {

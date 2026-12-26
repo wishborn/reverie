@@ -2,20 +2,21 @@ import * as THREE from "three";
 import type { Signals } from "../audio/SignalSource";
 import type { Blend, Layer } from "./preset";
 import type { ModulationEvaluator } from "./modulation";
+import { TIERS, type QualityTier } from "./quality";
 import { SafeGlow } from "./SafeGlow";
 
 export interface LayerRuntime {
   object: any;
-  update(signals: Readonly<Signals>, time: number, dt: number, reduced: boolean): void;
+  update(signals: Readonly<Signals>, time: number, dt: number, reduced: boolean, quality?: QualityTier): void;
   setOpacity(value: number): void;
   dispose(): void;
 }
 const blending = (blend: Blend) => blend === "add" ? THREE.AdditiveBlending : THREE.NormalBlending;
 
-function geometryLayer(layer: Extract<Layer, { type: "geometry" }>, mod: ModulationEvaluator): LayerRuntime {
+function geometryLayer(layer: Extract<Layer, { type: "geometry" }>, mod: ModulationEvaluator, quality: QualityTier): LayerRuntime {
   const detail = mod.bind(`layers.${layer.id}.params.detail`), bass = mod.bind(`layers.${layer.id}.params.bass`), pulse = mod.bind(`layers.${layer.id}.params.pulse`);
   const hue = mod.bind("colour.hue"), saturation = mod.bind("colour.saturation"), lightness = mod.bind("colour.lightness");
-  let currentDetail = layer.params.detail, lastDetail = -Infinity;
+  let currentDetail = Math.min(layer.params.detail, quality.detail), lastDetail = -Infinity;
   let geometry = new THREE.IcosahedronGeometry(1.25, currentDetail);
   let positions = geometry.attributes.position;
   let base = new Float32Array(positions.array);
@@ -24,9 +25,10 @@ function geometryLayer(layer: Extract<Layer, { type: "geometry" }>, mod: Modulat
   const safeGlow = new SafeGlow();
   return {
     object,
-    update(s, time, dt, reduced) {
-      if (detail.value !== currentDetail && time - lastDetail >= 0.25) {
-        currentDetail = detail.value; lastDetail = time;
+    update(s, time, dt, reduced, tier = TIERS[3]) {
+      const nextDetail = Math.min(detail.value, tier.detail);
+      if (nextDetail !== currentDetail && time - lastDetail >= 0.25) {
+        currentDetail = nextDetail; lastDetail = time;
         const old = geometry; geometry = new THREE.IcosahedronGeometry(1.25, currentDetail);
         positions = geometry.attributes.position; base = new Float32Array(positions.array); object.geometry = geometry; old.dispose();
       }
@@ -83,7 +85,7 @@ const particleFragment = `
 `;
 function particleLayer(layer: Extract<Layer, { type: "particles" }>, mobile: boolean, mod: ModulationEvaluator): LayerRuntime {
   const amount = mod.bind(`layers.${layer.id}.params.count`), size = mod.bind(`layers.${layer.id}.params.size`), speed = mod.bind(`layers.${layer.id}.params.speed`);
-  const count = mobile ? 350 : 3000;
+  const count = mobile ? 1000 : 3000;
   const points = new Float32Array(count * 3), seeds = new Float32Array(count);
   let random = 0x59a713;
   const next = () => { random = (Math.imul(random, 1664525) + 1013904223) >>> 0; return random / 4294967296; };
@@ -100,11 +102,11 @@ function particleLayer(layer: Extract<Layer, { type: "particles" }>, mobile: boo
   let wasOnset = false;
   return {
     object,
-    update(s, time, _dt, reduced) {
+    update(s, time, _dt, reduced, tier = TIERS[3]) {
       const onset = Math.max(s.kick, s.snare, s.hat) > 0.8;
       if (onset && !wasOnset) uniforms.uBurst.value = time;
       wasOnset = onset;
-      geometry.setDrawRange(0, Math.min(count, amount.value));
+      geometry.setDrawRange(0, Math.min(count, amount.value, tier.particles));
       uniforms.uSize.value = size.value; uniforms.uSpeed.value = speed.value;
       uniforms.uTime.value = time; uniforms.uReduced.value = reduced ? 1 : 0;
     },
@@ -141,13 +143,13 @@ function spectrumLayer(layer: Extract<Layer, { type: "spectrum" }>, mod: Modulat
 
 /** Registry is exhaustive: every validated layer type has a renderer. */
 export const LAYER_FACTORIES = {
-  geometry: (layer: Extract<Layer, { type: "geometry" }>, _mobile: boolean, mod: ModulationEvaluator) => geometryLayer(layer, mod),
+  geometry: (layer: Extract<Layer, { type: "geometry" }>, _mobile: boolean, mod: ModulationEvaluator, quality: QualityTier) => geometryLayer(layer, mod, quality),
   particles: (layer: Extract<Layer, { type: "particles" }>, mobile: boolean, mod: ModulationEvaluator) => particleLayer(layer, mobile, mod),
   spectrum: (layer: Extract<Layer, { type: "spectrum" }>, _mobile: boolean, mod: ModulationEvaluator) => spectrumLayer(layer, mod),
 };
-export function createLayer(layer: Layer, mobile: boolean, mod: ModulationEvaluator): LayerRuntime {
+export function createLayer(layer: Layer, mobile: boolean, mod: ModulationEvaluator, quality: QualityTier = TIERS[3]): LayerRuntime {
   switch (layer.type) {
-    case "geometry": return LAYER_FACTORIES.geometry(layer, mobile, mod);
+    case "geometry": return LAYER_FACTORIES.geometry(layer, mobile, mod, quality);
     case "particles": return LAYER_FACTORIES.particles(layer, mobile, mod);
     case "spectrum": return LAYER_FACTORIES.spectrum(layer, mobile, mod);
   }

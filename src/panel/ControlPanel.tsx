@@ -2,14 +2,17 @@ import { Accordion, Button, ColorPicker, Drawer, Select, Tabs } from "@particle-
 import type { ReactNode } from "react";
 import { defaultLink, parameters, setParameter, type ModulationEntry } from "../visual/modulation";
 import type { Layer, PostEffect, Preset } from "../visual/preset";
+import { PerformancePanel } from "./PerformancePanel";
+import type { GpuCheck, QualityMode, Tier } from "../visual/quality";
 import { PresetsPanel } from "./PresetsPanel";
 import type { PresetPlayer } from "../presets/usePresetPlayer";
 import { ParameterControl } from "./ParameterControl";
 
 export const TABS = ["Audio", "Layers", "Camera", "Colour", "Effects", "Modulation", "Presets", "Performance"];
-export function ControlPanel({ open, close, small, tab, setTab, preset, setPreset, audio, player }: {
+export function ControlPanel({ open, close, small, tab, setTab, preset, setPreset, audio, player, performance }: {
   open: boolean; close: () => void; small: boolean; tab: string; setTab: (v: string) => void;
   preset: Preset; setPreset: React.Dispatch<React.SetStateAction<Preset>>; audio: ReactNode; player: PresetPlayer;
+  performance: { mode: QualityMode; setMode: (mode: QualityMode) => void; tier: Tier; gpu: GpuCheck; safe: boolean; setSafe: (safe: boolean) => void; wake: string; fullscreen: boolean; toggleFullscreen: () => void; hideUI: () => void; install?: () => void };
 }) {
   const descriptors = parameters(preset);
   function updateLink(target: string, changes: Partial<ModulationEntry>) {
@@ -30,7 +33,7 @@ export function ControlPanel({ open, close, small, tab, setTab, preset, setPrese
   function toggleEffect(type: PostEffect["type"]) {
     setPreset(value => ({ ...value, post: value.post.map(effect => effect.type === type ? { ...effect, enabled: !effect.enabled } : effect) }));
   }
-  return <Drawer open={open} onClose={close} backdrop={false} side={small ? "bottom" : "end"} size="xl" className="control-drawer" aria-label="Visual controls">
+  return <Drawer open={open} onClose={close} backdrop={false} side={small ? "bottom" : "end"} size="xl" className="control-drawer" aria-label="Reverie controls">
     <Drawer.Body className="drawer-body">
       <div className="drawer-heading"><div><div className="section-kicker">REVERIE / 01</div><h1>Shape the moment.</h1><p>Choose a sound and let the light follow.</p></div><Button onClick={close} aria-label="Close controls">×</Button></div>
       <Tabs activeTab={tab} onTabChange={setTab} variant="underline">
@@ -56,7 +59,7 @@ export function ControlPanel({ open, close, small, tab, setTab, preset, setPrese
           </Accordion></div></Tabs.Panel>
           <Tabs.Panel value="Modulation"><div className="panel-section"><p className="hint">Choose a signal and amount on any control. Advanced settings shape its response and output range.</p><Accordion type="multiple">{[...new Set(descriptors.map(p => p.group))].map(group => <Accordion.Item key={group} value={group}><Accordion.Trigger>{group}</Accordion.Trigger><Accordion.Content>{controls(group)}</Accordion.Content></Accordion.Item>)}</Accordion></div></Tabs.Panel>
           <Tabs.Panel value="Presets"><PresetsPanel preset={preset} player={player} /></Tabs.Panel>
-          <Tabs.Panel value="Performance"><div className="panel-section"><p className="hint">Quality controls are coming in a later slice.</p></div></Tabs.Panel>
+          <Tabs.Panel value="Performance"><PerformancePanel {...performance} /></Tabs.Panel>
         </Tabs.Panels>
       </Tabs>
       <div className="drawer-bottom"><p>D-pad to move and adjust · A select · B close · LB/RB tabs · H hide</p></div>

@@ -4,22 +4,30 @@ import * as THREE from "three";
 import type { SignalSource } from "../audio/SignalSource";
 import { createLayer, type LayerRuntime } from "./layers";
 import { createPipeline } from "./pipeline";
+import type { QualityGovernor, Tier } from "./quality";
 import { ModulationEvaluator } from "./modulation";
 import type { Layer, Preset } from "./preset";
 
-function LayerStack({ source, preset, weights }: { source: RefObject<SignalSource>; preset: Preset; weights?: Record<string, number> }) {
+function LayerStack({ source, preset, weights, governor, safe, onTier }: { source: RefObject<SignalSource>; preset: Preset; weights?: Record<string, number>; governor: QualityGovernor; safe: boolean; onTier: (tier: Tier) => void }) {
   const { scene, camera, renderer, controls, canvas, onFrame } = useStage();
   const current = useRef(preset); current.current = preset;
   const currentWeights = useRef(weights); currentWeights.current = weights;
+  const currentSafe = useRef(safe); currentSafe.current = safe;
   useEffect(() => {
     const reduced = window.matchMedia("(prefers-reduced-motion: reduce)");
     // An explicit scene background is cleared in the render target's linear colour space.
     const previousBackground = scene.background;
     scene.background = new THREE.Color("#080919");
     const mobile = window.matchMedia("(max-width: 640px)").matches;
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, mobile ? 1 : 1.5));
-    const bounds = canvas.getBoundingClientRect();
-    renderer.setSize(Math.max(1, bounds.width), Math.max(1, bounds.height), false);
+    let appliedTier = -1;
+    function applyQuality() {
+      appliedTier = governor.tier;
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, mobile ? 1 : 1.5) * governor.settings.scale);
+      const bounds = canvas.getBoundingClientRect();
+      renderer.setSize(Math.max(1, bounds.width), Math.max(1, bounds.height), false);
+      onTier(governor.tier);
+    }
+    applyQuality();
     const mod = new ModulationEvaluator(); mod.configure(current.current);
     const distance = mod.bind("camera.radius"), orbit = mod.bind("camera.orbitSpeed");
     let previousPreset = current.current;
@@ -31,7 +39,7 @@ function LayerStack({ source, preset, weights }: { source: RefObject<SignalSourc
         const signature = JSON.stringify([definition.type, definition.blend]);
         let entry = remaining.get(definition.id);
         if (entry && entry.signature !== signature) { scene.remove(entry.runtime.object); entry.runtime.dispose(); entry = undefined; }
-        if (!entry) { entry = { id: definition.id, signature, runtime: createLayer(definition, mobile, mod) }; scene.add(entry.runtime.object); }
+        if (!entry) { entry = { id: definition.id, signature, runtime: createLayer(definition, mobile, mod, governor.settings) }; scene.add(entry.runtime.object); }
         remaining.delete(definition.id);
         entry.runtime.object.visible = definition.enabled;
         entry.runtime.object.renderOrder = index;
@@ -46,7 +54,11 @@ function LayerStack({ source, preset, weights }: { source: RefObject<SignalSourc
     controls.enableZoom = false; controls.enablePan = false;
     let lastTime = performance.now() / 1000;
     const unsubscribe = onFrame(() => {
-      const now = performance.now() / 1000, dt = Math.max(0.001, Math.min(0.1, now - lastTime)); lastTime = now;
+      const now = performance.now() / 1000, frame = now - lastTime; lastTime = now;
+      if (document.hidden) { governor.reset(); return; }
+      governor.observe(frame * 1000);
+      if (appliedTier !== governor.tier) applyQuality();
+      const dt = Math.max(0, Math.min(0.1, frame));
       const signals = source.current.read(now);
       if (previousPreset !== current.current) { previousPreset = current.current; mod.configure(current.current); }
       if (previous !== current.current.layers) reconcile(current.current.layers);
@@ -56,9 +68,9 @@ function LayerStack({ source, preset, weights }: { source: RefObject<SignalSourc
       for (const layer of layers) {
         const weight = currentWeights.current?.[layer.id] ?? 1;
         layer.runtime.setOpacity(weight);
-        if (layer.runtime.object.visible && weight > 0) layer.runtime.update(signals, now, dt, reduced.matches);
+        if (layer.runtime.object.visible && weight > 0) layer.runtime.update(signals, now, dt, reduced.matches, governor.settings);
       }
-      pipeline.update(current.current, signals, now, dt, reduced.matches);
+      pipeline.update(current.current, signals, now, dt, reduced.matches, governor.settings, currentSafe.current);
       controls.autoRotate = !reduced.matches;
     });
     return () => {
@@ -67,10 +79,10 @@ function LayerStack({ source, preset, weights }: { source: RefObject<SignalSourc
       controls.autoRotate = false;
       scene.background = previousBackground;
     };
-  }, [scene, camera, renderer, controls, canvas, onFrame, source]);
+  }, [scene, camera, renderer, controls, canvas, onFrame, source, governor, onTier]);
   return null;
 }
 
-export function Orb({ source, preset, weights }: { source: RefObject<SignalSource>; preset: Preset; weights?: Record<string, number> }) {
-  return <Stage cameraRadius={5.5} cameraTarget={[0, 0, 0]} clearColor="#080919" fullscreenButton={false} className="stage"><LayerStack source={source} preset={preset} weights={weights} /></Stage>;
+export function Orb({ source, preset, weights, governor, safe, onTier }: { source: RefObject<SignalSource>; preset: Preset; weights?: Record<string, number>; governor: QualityGovernor; safe: boolean; onTier: (tier: Tier) => void }) {
+  return <Stage cameraRadius={5.5} cameraTarget={[0, 0, 0]} clearColor="#080919" fullscreenButton={false} className="stage"><LayerStack source={source} preset={preset} weights={weights} governor={governor} safe={safe} onTier={onTier} /></Stage>;
 }
