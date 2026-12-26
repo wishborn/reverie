@@ -7,6 +7,7 @@ import { SafeGlow } from "./SafeGlow";
 export interface LayerRuntime {
   object: any;
   update(signals: Readonly<Signals>, time: number, dt: number, reduced: boolean): void;
+  setOpacity(value: number): void;
   dispose(): void;
 }
 const blending = (blend: Blend) => blend === "add" ? THREE.AdditiveBlending : THREE.NormalBlending;
@@ -46,6 +47,7 @@ function geometryLayer(layer: Extract<Layer, { type: "geometry" }>, mod: Modulat
       material.color.setHSL(hue.value, saturation.value, lightness.value * 0.7);
       material.emissive.setHSL((hue.value + (glow - 0.28) * (0.035 / 0.12) + 1) % 1, saturation.value, lightness.value);
     },
+    setOpacity(value) { material.transparent = value < .999; material.opacity = value; material.depthWrite = value >= .999; },
     dispose() { geometry.dispose(); material.dispose(); },
   };
 }
@@ -72,10 +74,10 @@ const particleVertex = `
   }
 `;
 const particleFragment = `
-  varying float vFade;
+  varying float vFade; uniform float uOpacity;
   void main() {
     float d = length(gl_PointCoord-vec2(0.5));
-    float alpha = (1.0 - smoothstep(0.08,0.5,d)) * vFade;
+    float alpha = (1.0 - smoothstep(0.08,0.5,d)) * vFade * uOpacity;
     gl_FragColor = vec4(0.62,0.51,0.95,alpha);
   }
 `;
@@ -92,7 +94,7 @@ function particleLayer(layer: Extract<Layer, { type: "particles" }>, mobile: boo
   }
   const geometry = new THREE.BufferGeometry();
   geometry.setAttribute("position", new THREE.BufferAttribute(points, 3)); geometry.setAttribute("seed", new THREE.BufferAttribute(seeds, 1));
-  const uniforms = { uTime: { value: 0 }, uBurst: { value: -100 }, uSpeed: { value: layer.params.speed }, uSize: { value: layer.params.size }, uReduced: { value: 0 } };
+  const uniforms = { uTime: { value: 0 }, uBurst: { value: -100 }, uSpeed: { value: layer.params.speed }, uSize: { value: layer.params.size }, uReduced: { value: 0 }, uOpacity: { value: 1 } };
   const material = new THREE.ShaderMaterial({ uniforms, vertexShader: particleVertex, fragmentShader: particleFragment, transparent: true, depthWrite: false, blending: blending(layer.blend) });
   const object = new THREE.Points(geometry, material);
   let wasOnset = false;
@@ -106,6 +108,7 @@ function particleLayer(layer: Extract<Layer, { type: "particles" }>, mobile: boo
       uniforms.uSize.value = size.value; uniforms.uSpeed.value = speed.value;
       uniforms.uTime.value = time; uniforms.uReduced.value = reduced ? 1 : 0;
     },
+    setOpacity(value) { uniforms.uOpacity.value = value; },
     dispose() { geometry.dispose(); material.dispose(); },
   };
 }
@@ -131,6 +134,7 @@ function spectrumLayer(layer: Extract<Layer, { type: "spectrum" }>, mod: Modulat
       }
       object.instanceMatrix.needsUpdate = true;
     },
+    setOpacity(value) { material.opacity = 0.42 * value; },
     dispose() { geometry.dispose(); material.dispose(); },
   };
 }

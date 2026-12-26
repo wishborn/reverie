@@ -2,12 +2,14 @@ import { Accordion, Button, ColorPicker, Drawer, Select, Tabs } from "@particle-
 import type { ReactNode } from "react";
 import { defaultLink, parameters, setParameter, type ModulationEntry } from "../visual/modulation";
 import type { Layer, PostEffect, Preset } from "../visual/preset";
+import { PresetsPanel } from "./PresetsPanel";
+import type { PresetPlayer } from "../presets/usePresetPlayer";
 import { ParameterControl } from "./ParameterControl";
 
 export const TABS = ["Audio", "Layers", "Camera", "Colour", "Effects", "Modulation", "Presets", "Performance"];
-export function ControlPanel({ open, close, small, tab, setTab, preset, setPreset, audio }: {
+export function ControlPanel({ open, close, small, tab, setTab, preset, setPreset, audio, player }: {
   open: boolean; close: () => void; small: boolean; tab: string; setTab: (v: string) => void;
-  preset: Preset; setPreset: React.Dispatch<React.SetStateAction<Preset>>; audio: ReactNode;
+  preset: Preset; setPreset: React.Dispatch<React.SetStateAction<Preset>>; audio: ReactNode; player: PresetPlayer;
 }) {
   const descriptors = parameters(preset);
   function updateLink(target: string, changes: Partial<ModulationEntry>) {
@@ -21,14 +23,14 @@ export function ControlPanel({ open, close, small, tab, setTab, preset, setPrese
     });
   }
   const controls = (group: string) => descriptors.filter(p => p.group === group).map(p =>
-    <ParameterControl key={p.target} parameter={p} preset={preset} setValue={(target, number) => setPreset(value => setParameter(value, target, number))} setLink={updateLink} />);
+    <ParameterControl key={p.target} parameter={p} preset={preset} setValue={(target, number) => setPreset(value => setParameter(value, target, number))} setLink={updateLink} setLock={target => setPreset(value => ({ ...value, locks: value.locks.includes(target) ? value.locks.filter(lock => lock !== target) : [...value.locks, target] }))} />);
   function toggleLayer(id: string) {
     setPreset(value => ({ ...value, layers: value.layers.map(layer => layer.id === id ? { ...layer, enabled: !layer.enabled } as Layer : layer) }));
   }
   function toggleEffect(type: PostEffect["type"]) {
     setPreset(value => ({ ...value, post: value.post.map(effect => effect.type === type ? { ...effect, enabled: !effect.enabled } : effect) }));
   }
-  return <Drawer open={open} onClose={close} side={small ? "bottom" : "end"} size="xl" className="control-drawer" aria-label="Visual controls">
+  return <Drawer open={open} onClose={close} backdrop={false} side={small ? "bottom" : "end"} size="xl" className="control-drawer" aria-label="Visual controls">
     <Drawer.Body className="drawer-body">
       <div className="drawer-heading"><div><div className="section-kicker">REVERIE / 01</div><h1>Shape the moment.</h1><p>Choose a sound and let the light follow.</p></div><Button onClick={close} aria-label="Close controls">×</Button></div>
       <Tabs activeTab={tab} onTabChange={setTab} variant="underline">
@@ -53,7 +55,7 @@ export function ControlPanel({ open, close, small, tab, setTab, preset, setPrese
             </Accordion.Content></Accordion.Item>)}
           </Accordion></div></Tabs.Panel>
           <Tabs.Panel value="Modulation"><div className="panel-section"><p className="hint">Choose a signal and amount on any control. Advanced settings shape its response and output range.</p><Accordion type="multiple">{[...new Set(descriptors.map(p => p.group))].map(group => <Accordion.Item key={group} value={group}><Accordion.Trigger>{group}</Accordion.Trigger><Accordion.Content>{controls(group)}</Accordion.Content></Accordion.Item>)}</Accordion></div></Tabs.Panel>
-          <Tabs.Panel value="Presets"><div className="panel-section"><p className="hint">Preset controls are coming in a later slice.</p></div></Tabs.Panel>
+          <Tabs.Panel value="Presets"><PresetsPanel preset={preset} player={player} /></Tabs.Panel>
           <Tabs.Panel value="Performance"><div className="panel-section"><p className="hint">Quality controls are coming in a later slice.</p></div></Tabs.Panel>
         </Tabs.Panels>
       </Tabs>

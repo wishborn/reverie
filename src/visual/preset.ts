@@ -1,4 +1,4 @@
-import { validateModulation, type ModulationEntry } from "./modulation";
+import { parameters, validateModulation, type ModulationEntry } from "./modulation";
 export type Blend = "normal" | "add";
 export type Layer =
   | { id: string; type: "geometry"; enabled: boolean; blend: Blend; params: { detail: number; bass: number; pulse: number } }
@@ -8,7 +8,7 @@ export type PostEffect =
   | { type: "bloom"; enabled: boolean; params: { strength: number; radius: number; threshold: number } }
   | { type: "kaleidoscope"; enabled: boolean; params: { segments: number } };
 export interface Preset {
-  version: 1; name: string; layers: Layer[];
+  version: 2; name: string; tags: string[]; palette: { source: "fixed"; stops: string[] }; locks: string[]; layers: Layer[];
   feedback: { enabled: boolean; blend: "under" | "over"; zoom: number; rotate: number; swirl: number; decay: number; tint: string };
   post: PostEffect[];
   camera: { radius: number; orbitSpeed: number };
@@ -18,7 +18,7 @@ export interface Preset {
 
 /** Plain JSON: later preset storage can save this without serializing renderer objects. */
 export const FIRST_LIGHT: Preset = {
-  version: 1, name: "First light",
+  version: 2, name: "First light", tags: ["classic"], palette: { source: "fixed", stops: ["#b8a4ff"] }, locks: [],
   camera: { radius: 5.5, orbitSpeed: 0.35 },
   colour: { hue: 0.70, saturation: 0.65, lightness: 0.38 }, modulation: [],
   layers: [
@@ -60,10 +60,13 @@ function fields(value: unknown, rules: Record<string, Rule>, label: string) {
 /** Reject bad saved data before it can allocate GPU resources or reach shaders. */
 export function parsePreset(input: unknown): Preset {
   const p = { ...object(input, "preset") };
-  // Presets saved before modulation retain their original appearance.
-  p.camera ??= FIRST_LIGHT.camera; p.colour ??= FIRST_LIGHT.colour; p.modulation ??= [];
-  keys(p, ["version", "name", "layers", "feedback", "post", "camera", "colour", "modulation"], "preset");
-  if (p.version !== 1 || typeof p.name !== "string" || !p.name.trim() || p.name.length > 100) throw new Error("invalid preset identity");
+  // Version 1 includes both the original and modulation-era scene formats.
+  if (p.version === 1) {
+    p.camera ??= FIRST_LIGHT.camera; p.colour ??= FIRST_LIGHT.colour; p.modulation ??= [];
+    p.tags = []; p.palette = { source: "fixed", stops: ["#b8a4ff"] }; p.locks = []; p.version = 2;
+  }
+  keys(p, ["version", "name", "tags", "palette", "locks", "layers", "feedback", "post", "camera", "colour", "modulation"], "preset");
+  if (p.version !== 2 || typeof p.name !== "string" || !p.name.trim() || p.name.length > 100) throw new Error("invalid preset identity");
   if (!Array.isArray(p.layers) || p.layers.length > 12) throw new Error("invalid layers");
   const ids = new Set<string>();
   for (const raw of p.layers) {
@@ -91,6 +94,12 @@ export function parsePreset(input: unknown): Preset {
   }
   fields(p.camera, { radius: { min: 3, max: 9 }, orbitSpeed: { min: 0, max: 2 } }, "camera");
   fields(p.colour, { hue: { min: 0, max: 1 }, saturation: { min: 0, max: 1 }, lightness: { min: 0.05, max: 0.8 } }, "colour");
+  if (!Array.isArray(p.tags) || p.tags.length > 20 || p.tags.some(t => typeof t !== "string" || !t.trim() || t.length > 40)) throw new Error("invalid tags");
+  const palette = object(p.palette, "palette"); keys(palette, ["source", "stops"], "palette");
+  if (palette.source !== "fixed" || !Array.isArray(palette.stops) || palette.stops.length < 1 || palette.stops.length > 12 || palette.stops.some(c => typeof c !== "string" || !/^#[0-9a-f]{6}$/i.test(c))) throw new Error("invalid palette");
+  if (!Array.isArray(p.locks) || p.locks.length > 256 || p.locks.some(t => typeof t !== "string")) throw new Error("invalid locks");
+  const targets = new Set(parameters(p as unknown as Preset).map(item => item.target));
+  if (p.locks.some(t => !targets.has(t)) || new Set(p.locks).size !== p.locks.length) throw new Error("invalid lock target");
   validateModulation(p as unknown as Preset);
   return structuredClone(p) as unknown as Preset;
 }

@@ -1,0 +1,64 @@
+import { describe, expect, it } from "vitest";
+import { FIRST_LIGHT, parsePreset } from "../visual/preset";
+import { parameters, setParameter } from "../visual/modulation";
+import { decodePreset, encodePreset } from "./share";
+import { blendPresets, nextIndex } from "./blend";
+import { STARTERS, vary } from "./starters";
+
+describe("preset migration and sharing", () => {
+  it("migrates both older v1 shapes and rejects future versions", () => {
+    const { tags: _tags, palette: _palette, locks: _locks, ...v1 } = FIRST_LIGHT;
+    const older = { ...v1, version: 1 };
+    expect(parsePreset(older)).toMatchObject({ version: 2, tags: [], locks: [], colour: FIRST_LIGHT.colour });
+    const { camera: _camera, colour: _colour, modulation: _modulation, ...original } = older;
+    expect(parsePreset(original)).toMatchObject({ version: 2, camera: FIRST_LIGHT.camera, colour: FIRST_LIGHT.colour, modulation: [] });
+    expect(() => parsePreset({ ...FIRST_LIGHT, version: 999 })).toThrow(/identity/);
+    expect(() => parsePreset({ ...FIRST_LIGHT, locks: ["bad"] })).toThrow(/lock/);
+  });
+  it("round-trips unicode, modulation, tags and locks in a URL-safe fragment", async () => {
+    const preset = structuredClone(FIRST_LIGHT); preset.name = "夜 ✨"; preset.tags = ["soft", "夜"];
+    preset.locks = ["colour.hue"]; preset.modulation = [{ target: "colour.hue", source: "bass", amount: .3, curve: "ease-in", min: 0, max: 1, smooth: .1 }];
+    const encoded = await encodePreset(preset);
+    expect(encoded).toMatch(/^[A-Za-z0-9_-]+$/);
+    expect(await decodePreset(encoded)).toEqual(preset);
+    await expect(decodePreset("?invalid")).rejects.toThrow(/link/);
+  });
+});
+describe("preset changes", () => {
+  it("interpolates numbers and cross-dissolves layers with exact endpoints", () => {
+    const target = structuredClone(STARTERS[1]); target.layers[2].enabled = false;
+    const middle = blendPresets(FIRST_LIGHT, target, .5);
+    expect(middle.preset.colour.hue).toBeCloseTo((FIRST_LIGHT.colour.hue + target.colour.hue) / 2);
+    expect(middle.weights.ring).toBe(.5);
+    expect(blendPresets(FIRST_LIGHT, target, 0).preset).toEqual(FIRST_LIGHT);
+    expect(blendPresets(FIRST_LIGHT, target, 1).preset).toEqual(target);
+    const removed = structuredClone(target); removed.layers = removed.layers.filter(l => l.id !== "ring");
+    expect(blendPresets(FIRST_LIGHT, removed, .25).weights.ring).toBe(.75);
+    const differentType = structuredClone(target);
+    const withLink = structuredClone(FIRST_LIGHT);
+    withLink.modulation = [{ target: "layers.orb.params.bass", source: "bass", amount: .5, curve: "linear", min: 0, max: .3, smooth: 0 }];
+    differentType.layers[0] = { id: "orb", type: "particles", enabled: true, blend: "add", params: { count: 100, size: .03, speed: .3 } };
+    const cross = blendPresets(withLink, parsePreset(differentType), .25);
+    expect(cross.weights.orb).toBe(.25); expect(cross.weights.orb__out).toBe(.75);
+    expect(cross.preset.layers.some(layer => layer.id === "orb__out")).toBe(true);
+    expect(cross.preset.modulation[0].target).toBe("layers.orb__out.params.bass");
+  });
+  it("fades modulation contributions as looks change", () => {
+    const from = structuredClone(FIRST_LIGHT), to = structuredClone(FIRST_LIGHT);
+    from.modulation = [{ target: "colour.hue", source: "bass", amount: .8, curve: "linear", min: 0, max: 1, smooth: .1 }];
+    to.modulation = [{ ...from.modulation[0], amount: .2 }];
+    expect(blendPresets(from, to, .5).preset.modulation[0].amount).toBeCloseTo(.5);
+  });
+  it("provides eight distinct looks and variations respect every lock", () => {
+    expect(new Set(STARTERS.map(p => JSON.stringify(p.colour))).size).toBeGreaterThanOrEqual(8);
+    let preset = setParameter(FIRST_LIGHT, "colour.hue", .4); preset.locks = ["colour.hue", "layers.orb.params.detail"];
+    const varied = vary(preset, .5, () => 1);
+    for (const target of preset.locks) expect(parameters(varied).find(p => p.target === target)?.value).toBe(parameters(preset).find(p => p.target === target)?.value);
+    expect(varied.colour.saturation).not.toBe(preset.colour.saturation);
+    expect(parsePreset(varied)).toEqual(varied);
+  });
+  it("never repeats the current random playlist entry", () => {
+    for (let current = 0; current < 8; current++) for (const value of [0, .5, .999]) expect(nextIndex(current, 8, true, () => value)).not.toBe(current);
+    expect(nextIndex(2, 4, false)).toBe(3); expect(nextIndex(3, 4, false)).toBe(0);
+  });
+});

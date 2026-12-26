@@ -32,7 +32,12 @@ export function useGamepad(open: boolean, setOpen: (open: boolean) => void, swit
             active.selectedIndex = Math.max(0, Math.min(active.options.length - 1, active.selectedIndex + (i === 6 ? -1 : 1)));
             active.dispatchEvent(new Event("change", { bubbles: true }));
           } else if (open && i >= 4) {
-            const items = Array.from(document.querySelectorAll<HTMLElement>(selector)).filter(el => el.getClientRects().length > 0 && !el.closest("[hidden], [data-react-fancy-accordion-item][data-state=closed]"));
+            const items = Array.from(document.querySelectorAll<HTMLElement>(selector)).filter(el => {
+              if (!el.getClientRects().length || el.closest("[hidden]")) return false;
+              // A closed accordion's own trigger stays reachable; its contents do not.
+              const ancestor = el.matches("[data-react-fancy-accordion-trigger]") ? el.parentElement?.parentElement : el.parentElement;
+              return !ancestor?.closest("[data-react-fancy-accordion-item][data-state=closed]");
+            });
             if (items.length) {
               const current = items.indexOf(active as HTMLElement), direction = i === 4 || i === 6 ? -1 : 1;
               items[current < 0 ? 0 : (current + direction + items.length) % items.length].focus();

@@ -7,6 +7,7 @@ import { Pass, FullScreenQuad } from "three/addons/postprocessing/Pass.js";
 import type { ModulationEvaluator } from "./modulation";
 import type { Preset } from "./preset";
 import type { Signals } from "../audio/SignalSource";
+import { resolveThumbnails } from "../presets/thumbnail";
 import { FinalLimiter } from "./FinalLimiter";
 
 const vertexShader = `varying vec2 vUv; void main() { vUv=uv; gl_Position=vec4(position.xy,0.0,1.0); }`;
@@ -177,7 +178,7 @@ export function createPipeline(renderer: any, scene: any, camera: any, preset: P
   function renderHook(targetScene: any, targetCamera: any) {
     if (active || targetScene !== scene || targetCamera !== camera) return originalRender.call(renderer, targetScene, targetCamera);
     active = true;
-    try { composer.render(delta); } finally { active = false; }
+    try { composer.render(delta); resolveThumbnails(renderer.domElement); } finally { active = false; }
   }
   renderer.render = renderHook;
   return {
