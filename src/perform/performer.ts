@@ -1,5 +1,6 @@
 export type Pad = "flash" | "strobe" | "cut" | "burst" | "freeze" | "hold" | "blackout";
 export const PADS: readonly Pad[] = ["flash", "strobe", "cut", "burst", "freeze", "hold", "blackout"];
+export type PerformerSnapshot = { flashAt: number; burstAt: number; cut: number; strobe: boolean; freeze: boolean; hold: boolean; blackout: boolean };
 /** All performer interactions retain the final light limiter, even with safe mode off. */
 export class Performer {
   flashAt = -Infinity; burstAt = -Infinity; cut = 0;
@@ -29,4 +30,10 @@ export class Performer {
     this.changed();
   }
   limited() { return this.safe || this.guarded || this.strobe || this.freeze || this.hold || this.blackout; }
+  snapshot(): PerformerSnapshot { return { flashAt: this.flashAt, burstAt: this.burstAt, cut: this.cut, strobe: this.strobe, freeze: this.freeze, hold: this.hold, blackout: this.blackout }; }
+  restore(value: PerformerSnapshot) {
+    this.flashAt = value.flashAt; this.burstAt = value.burstAt; this.cut = value.cut;
+    this.strobe = this.safe ? false : value.strobe; this.freeze = value.freeze; this.hold = value.hold; this.blackout = value.blackout;
+    this.protect(); this.changed();
+  }
 }

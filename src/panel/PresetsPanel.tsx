@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ChangeEvent } from "react";
+import { useEffect, useRef, useState, type ChangeEvent, type RefObject } from "react";
 import { Accordion, Button, Input, Select, Slider } from "@particle-academy/react-fancy";
 import { parsePreset, type Preset } from "../visual/preset";
 import { STARTERS, vary } from "../presets/starters";
@@ -8,7 +8,8 @@ import { captureThumbnail } from "../presets/thumbnail";
 import type { PlaylistEntry, PresetPlayer } from "../presets/usePresetPlayer";
 import { importMilk, MAX_MILK_BYTES, type ImportReport } from "../milkdrop/import";
 
-export function PresetsPanel({ preset, player }: { preset: Preset; player: PresetPlayer }) {
+export type PresetDeviceActions = { importPreset: () => void; importMilk: () => void; exportPreset: () => void; sharePreset: () => void };
+export function PresetsPanel({ preset, player, deviceActions, libraryRevision = 0 }: { preset: Preset; player: PresetPlayer; deviceActions?: RefObject<PresetDeviceActions | null>; libraryRevision?: number }) {
   const [saved, setSaved] = useState<SavedPreset[]>([]);
   const [name, setName] = useState(""), [tags, setTags] = useState(""), [search, setSearch] = useState("");
   const [keyboardTarget, setKeyboardTarget] = useState("name");
@@ -18,7 +19,7 @@ export function PresetsPanel({ preset, player }: { preset: Preset; player: Prese
   const input = useRef<HTMLInputElement>(null);
   const milkInput = useRef<HTMLInputElement>(null);
   async function refresh() { setSaved(await listSaved()); }
-  useEffect(() => { refresh().catch(() => setStatus("Couldn't open the local preset library.")); }, []);
+  useEffect(() => { refresh().catch(() => setStatus("Couldn't open the local preset library.")); }, [libraryRevision]);
   async function run(action: () => Promise<void>) { try { await action(); } catch (error) { setStatus(error instanceof Error ? error.message : "That action failed."); } }
   function editMetadata(p: Preset) {
     return parsePreset({ ...p, name: name.trim() || p.name, tags: tagsEdited ? tags.split(",").map(t => t.trim()).filter(Boolean) : p.tags });
@@ -45,6 +46,7 @@ export function PresetsPanel({ preset, player }: { preset: Preset; player: Prese
     await putSaved(newSaved(imported.preset, thumbnail)); await refresh(); setStatus(`Imported ${imported.preset.name}. Review the translation report below.`);
   }
   async function share() { const url = shareUrl(await encodePreset(preset)); setLink(url); try { await navigator.clipboard.writeText(url); setStatus("Share link copied."); } catch { setStatus("Share link ready to copy below."); } }
+  if (deviceActions) deviceActions.current = { importPreset: () => input.current?.click(), importMilk: () => milkInput.current?.click(), exportPreset: () => void run(() => exportPreset(preset)), sharePreset: () => void run(share) };
   function addCharacter(character: string) {
     const setter = keyboardTarget === "name" ? setName : keyboardTarget === "tags" ? setTags : setSearch;
     if (keyboardTarget === "tags") setTagsEdited(true);

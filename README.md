@@ -52,6 +52,20 @@ Photosensitivity safe mode is on every time the page opens. Its final-output lim
 
 After the first successful online visit to a production build, the browser can install Reverie from its menu and reopen its cached app shell and starter looks offline. The service worker caches only the app's own build assets, not audio files or share links. Browser support, secure contexts and installation UI vary. A screen wake lock is requested while the visualizer is visible and released when it is hidden; browsers may refuse or revoke it. WebGL 2 is required for visuals; controls remain available if it is missing.
 
+## Sharing with your agent
+
+Open **Controls → Agent** and start a shared session. Copy the Reverie agent prompt or the private link and give it only to your own agent. A fresh token is generated for each session; anyone with the link can operate its tools. Keep the link out of logs and stop sharing to disconnect it. The page shows agent activity, highlights affected controls, and offers undo. Scene replacement, preset selection for the crossfader, playlist loads, and browser/device actions require the person's acceptance in the panel; the agent has no approval tool.
+
+The fragment link contains `&`, so quote it when using the client:
+
+```sh
+npx -y mcp-relay-client@0.5.1 "<share-link>" tools
+```
+
+The agent can inspect the scene and local presets, set bounded parameters and expressions, edit validated layers, perform, and propose preset or playlist changes. It sees only the selected audio source name and BPM setting, not live audio levels. Safe mode and the final flash limiter cannot be changed through agent tools; agent actions keep the limiter active even if a person has turned safe mode off. File pickers, recording, downloads and browser permissions remain under the person's control.
+
+The browser connects to the agent-integrations relay through same-origin `/agent-relay`; Vite proxies this path to `127.0.0.1:8787` in development and preview. Run the relay separately on loopback, for example `npx agent-integrations-relay --host 127.0.0.1 --port 8787`. The relay wire protocol uses a token in its request query; reverse proxies and access/error logs must omit or redact that query. Reverie's Vite proxy errors redact it. If the relay cannot be reached during Stop, the page disconnects locally and reports that the remote session must expire at the relay.
+
 ## Performing and outputs
 
 The Performance tab has flash, strobe, camera cut, effect burst and freeze pads, plus hold, blackout, tap tempo and an A/B preset crossfader. Strobe is unavailable in safe mode; when enabled it runs at two cycles per second. Every performance action and crossfader movement keeps the final brightness cap active even if safe mode was turned off. Once a performance action is used, the cap remains active until effects have settled and safe mode is turned on and deliberately off again. This also means blackout and flash fade at the safe rate. Hold is momentary with a pointer or the left trigger; keyboard/A activation toggles it.

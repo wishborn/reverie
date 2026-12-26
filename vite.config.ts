@@ -1,7 +1,8 @@
-import { defineConfig, type Plugin } from "vite";
+import { createLogger, defineConfig, type Plugin } from "vite";
 import { readFileSync } from "node:fs";
 import react from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
+import { redactRelayLog } from "./src/agent/redact.ts";
 
 /** Precache the actual hashed build assets without an extra service-worker toolchain. */
 function offlineShell(): Plugin {
@@ -18,8 +19,15 @@ function offlineShell(): Plugin {
     },
   };
 }
+const logger = createLogger();
+const originalError = logger.error;
+// Vite's proxy includes the request URL on connection errors. Relay URLs carry
+// a session secret in the query, so redact it before any diagnostic is logged.
+logger.error = (message, options) => originalError(redactRelayLog(message), options);
+const relayProxy = { "/agent-relay": { target: "http://127.0.0.1:8787", changeOrigin: true, rewrite: (path: string) => path.replace(/^\/agent-relay(?=\/|\?|$)/, "") } };
 export default defineConfig({
+  customLogger: logger,
   plugins: [react(), tailwindcss(), offlineShell()],
-  server: { host: "127.0.0.1", strictPort: true, allowedHosts: [".gen"] },
-  preview: { host: "127.0.0.1", allowedHosts: [".gen"] },
+  server: { host: "127.0.0.1", strictPort: true, allowedHosts: [".gen"], proxy: relayProxy },
+  preview: { host: "127.0.0.1", allowedHosts: [".gen"], proxy: relayProxy },
 });
