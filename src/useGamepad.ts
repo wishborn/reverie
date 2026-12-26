@@ -1,7 +1,7 @@
 import { useEffect, useRef, type RefObject } from "react";
 const BUTTONS = [0, 1, 4, 5, 12, 13, 14, 15];
 const selector = "[data-react-fancy-drawer] button:not(:disabled), [data-react-fancy-drawer] input:not(:disabled):not([type=file]), [data-react-fancy-drawer] select:not(:disabled), [data-react-fancy-drawer] textarea:not(:disabled)";
-export function useGamepad(open: boolean, setOpen: (open: boolean) => void, switchTab: (direction: number) => void, launcher: RefObject<HTMLButtonElement | null>) {
+export function useGamepad(open: boolean, setOpen: (open: boolean) => void, switchTab: (direction: number) => void, launcher: RefObject<HTMLButtonElement | null>, toggleAudioSharing: () => void) {
   const was = useRef(BUTTONS.map(() => false));
   useEffect(() => {
     let raf = 0;
@@ -19,6 +19,7 @@ export function useGamepad(open: boolean, setOpen: (open: boolean) => void, swit
           }
           else if (i === 0) {
             if (!open) setOpen(true);
+            else if (active instanceof HTMLButtonElement && active.matches('[data-audio-sharing-switch]') && active.closest('[data-react-fancy-drawer]')) toggleAudioSharing();
             else if (active instanceof HTMLSelectElement) {
               active.selectedIndex = (active.selectedIndex + 1) % active.options.length;
               active.dispatchEvent(new Event("change", { bubbles: true }));
@@ -50,7 +51,7 @@ export function useGamepad(open: boolean, setOpen: (open: boolean) => void, swit
     };
     raf = requestAnimationFrame(poll);
     return () => cancelAnimationFrame(raf);
-  }, [open, setOpen, switchTab]);
+  }, [open, setOpen, switchTab, toggleAudioSharing]);
   useEffect(() => {
     if (!open) { launcher.current?.focus({ preventScroll: true }); return; }
     const id = window.setTimeout(() => document.querySelector<HTMLElement>("[data-react-fancy-drawer] [role=tab][aria-selected=true]")?.focus(), 80);

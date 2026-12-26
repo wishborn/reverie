@@ -110,6 +110,17 @@ describe("Reverie agent bridge", () => {
     await pending()!.accept(); expect(modulator.graph.outputs).toHaveLength(1);
     audio.dispose();
   });
+  it("does not let any bridge tool grant audio sharing or invoke the gamepad consent path", async () => {
+    const { host, call, pending } = setup();
+    const input = { state: { status: "running", source: { kind: "microphone" }, permission: "granted", capturing: true, sharing: "off", mode: "worklet", stopReason: null, error: null }, signals: new Float32Array(SIGNAL_COUNT), on: () => () => {} };
+    const audio = registerAudioBridge(host, { adapter: { input, signals: SIGNALS, modulator: new Modulator() }, agent: { id: "test-agent" } });
+    expect(host.listTools().some(tool => /audio.*(share|sharing|consent|grant)|gamepad/i.test(tool.name))).toBe(false);
+    for (const control of ["audioSharing", "sharing", "consent", "gamepad"]) expect((await call("reverie_set_control", { control, value: true })).isError).toBe(true);
+    expect((await call("reverie_stage_device_action", { action: "enable_sharing" })).isError).toBe(true);
+    expect(pending()).toBeNull();
+    expect((await call("audio_read_signals")).structuredContent).toMatchObject({ shared: false });
+    audio.dispose();
+  });
   it("returns only the adapter's explicit audio metadata, and scopes undo to the active agent", async () => {
     const { call } = setup(); const result = await call("reverie_get_state");
     expect(JSON.stringify(result)).not.toMatch(/bass|treble|level|samples/i);
