@@ -75,6 +75,7 @@ describe("Reverie agent bridge", () => {
     expect(host.listTools().some(tool => /safe|flash_limit|confirm/i.test(tool.name))).toBe(false);
     for (const [name, args] of [
       ["reverie_set_control", { control: "safe", value: false }],
+      ["reverie_set_control", { control: "streamUrl", value: "javascript:alert(1)" }],
       ["reverie_set_parameter", { target: "feedback.zoom", value: 999 }],
       ["reverie_set_parameter", { target: "feedback.zoom", value: 1, safe: false }],
       ["reverie_set_expression", { target: "colour.hue", expression: "constructor.constructor(1)" }],
@@ -99,6 +100,12 @@ describe("Reverie agent bridge", () => {
     expect((await call("agent_history", { agentId: "another-agent" })).isError).toBe(true);
     expect((await call("reverie_set_control", { control: "bpm", value: 125 })).isError).toBeUndefined();
     expect((await call("reverie_set_control", { control: "bpm", value: 999 })).isError).toBe(true);
+  });
+  it("stages capture for a person's gesture and never exposes a live signal tool", async () => {
+    const { host, call, pending } = setup();
+    expect((await call("reverie_stage_device_action", { action: "start_audio" })).isError).toBeUndefined();
+    expect(pending()?.label).toContain("start audio");
+    expect(host.listTools().some(tool => /audio.*(signal|level|frame|hear)/i.test(tool.name))).toBe(false);
   });
   it("can be disposed and registered again without crossing session undo stacks", async () => {
     const first = setup(); first.bridge.dispose();

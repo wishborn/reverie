@@ -90,3 +90,4 @@ input[type=range] { width: 100%; margin-top: 1.6rem; accent-color: #c3acf9; curs
 .milk-drop { border: 1px dashed #776b91; border-radius: .6rem; padding: .8rem; color: #c7bddb; font-size: .8rem; }
 .agent-highlight { pointer-events: none; z-index: 100; }
 .agent-proposal-notice { position: absolute; z-index: 40; right: 1rem; bottom: 1rem; max-width: min(24rem, 90vw); padding: .75rem; border: 1px solid #776b91; border-radius: .65rem; background: #181428; color: #f3efff; }
+.capture-indicator { position: fixed; z-index: 1000; left: 1rem; bottom: 1rem; background: #181428; color: #fff; border: 1px solid #9f92bb; border-radius: .65rem; padding: .6rem; }

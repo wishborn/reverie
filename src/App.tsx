@@ -3,7 +3,10 @@ import { Button, Select, Slider } from "@particle-academy/react-fancy";
 import { ControlPanel, TABS } from "./panel/ControlPanel";
 import { FakeSource } from "./audio/FakeSource";
 import { FileSource } from "./audio/FileSource";
-import { SilentSource } from "./audio/SilentSource";
+import { FancySource } from "./audio/FancySource";
+import { CaptureIndicator, useAudioAnalyser } from "@particle-academy/fancy-audio/react";
+import workletUrl from "@particle-academy/fancy-audio/worklet?url";
+import "@particle-academy/fancy-audio/styles.css";
 import type { SignalSource } from "./audio/SignalSource";
 import { Performer, PADS, type Pad } from "./perform/performer";
 import { TapTempo } from "./perform/tapTempo";
@@ -38,12 +41,18 @@ class StageBoundary extends Component<{ children: ReactNode }, { failed: boolean
 }
 
 export default function App() {
+  const [tempoRange, setTempoRange] = useState("wide");
+  const tempoRangeValue = useRef(tempoRange); tempoRangeValue.current = tempoRange;
+  const preferredRange: [number, number] = tempoRange === "slow" ? [60, 100] : tempoRange === "fast" ? [120, 180] : [60, 180];
+  const audio = useAudioAnalyser({ source: null, options: { workletUrl, analysis: { preferredRange } } });
+  const latestAudio = useRef(audio.input); latestAudio.current = audio.input;
   const source = useRef<SignalSource>(null!);
   if (!source.current) source.current = new FakeSource();
   const input = useRef<HTMLInputElement>(null);
   const experience = useRef<HTMLElement>(null);
   const presetDeviceActions = useRef<PresetDeviceActions | null>(null);
   const selectedFile = useRef<File | null>(null);
+  const fileElement = useRef<HTMLAudioElement | null>(null);
   const launcher = useRef<HTMLButtonElement>(null);
   const serial = useRef(0);
   const [open, setOpen] = useState(false);
@@ -78,11 +87,14 @@ export default function App() {
   }, []);
   const install = installEvent ? () => { void installEvent.prompt().then(() => installEvent.userChoice).then(() => setInstallEvent(null)).catch(() => setInstallEvent(null)); } : undefined;
   const [tab, setTab] = useState("Audio");
-  const [kind, setKind] = useState<"fake" | "file">("fake");
+  const [kind, setKind] = useState<"fake" | "file" | "microphone" | "tab" | "stream">("fake");
+  const [streamUrl, setStreamUrl] = useState("");
+  const streamUrlValue = useRef(streamUrl); streamUrlValue.current = streamUrl;
   const [bpm, setBpm] = useState(110);
   const sourceMode = useRef(kind), bpmValue = useRef(bpm);
   sourceMode.current = kind; bpmValue.current = bpm;
   const [fileName, setFileName] = useState("");
+  const [sourceRevision, setSourceRevision] = useState(0);
   const [playing, setPlaying] = useState(false);
   const [message, setMessage] = useState("");
   const [preset, setPreset] = useState(() => parsePreset(FIRST_LIGHT));
@@ -91,7 +103,7 @@ export default function App() {
   const onExpressionStatus = useCallback((target: string, failed: boolean) => setExpressionErrors(value => value[target] === failed ? value : { ...value, [target]: failed }), []);
   const onShaderDiagnostic = useCallback((id: string, message: string) => setShaderDiagnostics(value => value[id] === message ? value : { ...value, [id]: message }), []);
   const onShaderRetry = useCallback((id: string) => setShaderDiagnostics(value => value[id]?.startsWith("Disabled after") ? { ...value, [id]: "" } : value), []);
-  const player = usePresetPlayer(source, `${kind}:${fileName}`, preset, setPreset);
+  const player = usePresetPlayer(source, `${kind}:${fileName}:${sourceRevision}`, preset, setPreset);
   const onShaderDisable = useCallback((ids: string[]) => {
     player.stopTransition();
     setShaderDiagnostics(value => { const next = { ...value }; for (const id of ids) next[id] = "Disabled after sustained slow frames. Enable the layer to retry."; return next; });
@@ -110,25 +122,26 @@ export default function App() {
     media.addEventListener("change", change);
     return () => media.removeEventListener("change", change);
   }, []);
-  useEffect(() => () => { serial.current++; source.current.dispose(); }, []);
+  useEffect(() => () => { serial.current++; latestAudio.current.stop(); source.current.dispose(); }, []);
   const tempo = useCallback((value: number) => {
     const next = Math.max(40, Math.min(200, value));
     bpmValue.current = next;
     setBpm(next);
     if (source.current instanceof FakeSource) source.current.setBpm(next);
+    if (source.current instanceof FancySource) source.current.setBpm(next);
   }, []);
   const setPerformanceTempo = useCallback((next: number) => {
     performer.protect();
     if (overrideTempo.current === null) previousTempo.current = bpmValue.current;
     overrideTempo.current = next; tempo(next);
-    if (source.current instanceof FileSource) source.current.setTempoOverride(next);
+    if (source.current instanceof FancySource) source.current.setTempoOverride(next);
   }, [performer, tempo]);
   const tap = useCallback(() => { const value = tapClock.current.tap(window.performance.now()); if (value !== null) setPerformanceTempo(value); }, [setPerformanceTempo]);
   const clearTap = useCallback(() => {
     tapClock.current.reset();
     if (overrideTempo.current === null) return;
     overrideTempo.current = null; tempo(previousTempo.current);
-    if (source.current instanceof FileSource) source.current.setTempoOverride(null);
+    if (source.current instanceof FancySource) source.current.setTempoOverride(null);
   }, [tempo]);
   usePerformerGamepad(performer, tap, fader.setValue);
   useEffect(() => {
@@ -189,11 +202,13 @@ export default function App() {
     };
     window.addEventListener("keydown", onKey); return () => window.removeEventListener("keydown", onKey);
   }, [toggleFullscreen]);
-  function choose(next: "fake" | "file") {
+  function choose(next: typeof kind) {
     if (next === sourceMode.current) return;
-    const nextSource = next === "fake" ? new FakeSource(bpmValue.current) : selectedFile.current ? new FileSource(selectedFile.current) : new SilentSource();
-    if (nextSource instanceof FileSource && overrideTempo.current !== null) nextSource.setTempoOverride(overrideTempo.current);
-    serial.current++; source.current.dispose(); source.current = nextSource;
+    audio.input.stop();
+    serial.current++; source.current.dispose();
+    const nextSource = next === "fake" ? new FakeSource(bpmValue.current) : next === "file" && selectedFile.current ? new FileSource(selectedFile.current, audio.input, fileElement.current ??= new Audio()) : new FancySource(audio.input);
+    if (nextSource instanceof FancySource) { nextSource.setBpm(bpmValue.current); if (overrideTempo.current !== null) nextSource.setTempoOverride(overrideTempo.current); }
+    source.current = nextSource; setSourceRevision(value => value + 1);
     sourceMode.current = next; setKind(next); setPlaying(false); setFileName(next === "file" ? selectedFile.current?.name ?? "" : ""); setMessage("");
   }
   async function load(event: ChangeEvent<HTMLInputElement>) {
@@ -202,10 +217,12 @@ export default function App() {
     if (!file) return;
     const token = ++serial.current;
     try {
-      const next = new FileSource(file);
+      audio.input.stop();
+      source.current.dispose();
+      const next = new FileSource(file, audio.input, fileElement.current ??= new Audio());
       selectedFile.current = file;
       if (overrideTempo.current !== null) next.setTempoOverride(overrideTempo.current);
-      source.current.dispose(); source.current = next;
+      source.current = next; setSourceRevision(value => value + 1);
       setFileName(file.name); setMessage(""); setPlaying(false);
       next.audio.addEventListener("ended", () => { if (serial.current === token) setPlaying(false); });
       await next.play();
@@ -221,9 +238,24 @@ export default function App() {
     try { await current.play(); if (serial.current === token) { setPlaying(true); setMessage(""); } }
     catch { if (serial.current === token) setMessage("Playback couldn't start. Check the file and try again."); }
   }
+  function startLive() {
+    setMessage("");
+    if (kind === "microphone" || kind === "tab") void audio.input.start({ kind });
+    else if (kind === "stream") {
+      try {
+        const url = new URL(streamUrlValue.current);
+        if (url.protocol !== "https:" && url.protocol !== "http:") throw new Error();
+        void audio.input.start({ kind: "stream", url: url.href });
+      } catch { setMessage("Enter a valid http or https audio stream URL."); }
+    }
+  }
+  function changeTempoRange(value: string) {
+    if (value === tempoRangeValue.current) return;
+    choose("fake"); tempoRangeValue.current = value; setTempoRange(value); setMessage("Tempo range changed. Select your audio source to start again.");
+  }
   const [libraryRevision, setLibraryRevision] = useState(0);
-  const controls = useRef({ preset, kind, bpm, fileName, playing, qualityMode, open, tab, uiHidden, playlist: player.playlist, playlistPlaying: player.playing, playlistBeats: player.beats, playlistBars: player.bars, playlistRandom: player.random, left: fader.left, right: fader.right, crossfader: fader.value, midiLearning: midi.learning, midiMappings: midi.mappings });
-  controls.current = { preset, kind, bpm, fileName, playing, qualityMode, open, tab, uiHidden, playlist: player.playlist, playlistPlaying: player.playing, playlistBeats: player.beats, playlistBars: player.bars, playlistRandom: player.random, left: fader.left, right: fader.right, crossfader: fader.value, midiLearning: midi.learning, midiMappings: midi.mappings };
+  const controls = useRef({ preset, kind, bpm, fileName, playing, streamUrl, tempoRange, qualityMode, open, tab, uiHidden, playlist: player.playlist, playlistPlaying: player.playing, playlistBeats: player.beats, playlistBars: player.bars, playlistRandom: player.random, left: fader.left, right: fader.right, crossfader: fader.value, midiLearning: midi.learning, midiMappings: midi.mappings });
+  controls.current = { preset, kind, bpm, fileName, playing, streamUrl, tempoRange, qualityMode, open, tab, uiHidden, playlist: player.playlist, playlistPlaying: player.playing, playlistBeats: player.beats, playlistBars: player.bars, playlistRandom: player.random, left: fader.left, right: fader.right, crossfader: fader.value, midiLearning: midi.learning, midiMappings: midi.mappings };
   const refreshLibrary = () => setLibraryRevision(value => value + 1);
   const applyScene = (next: typeof preset) => {
     const valid = parsePreset(next); performer.protect(); player.cancelTransition(); controls.current.preset = valid; setPreset(valid);
@@ -276,7 +308,9 @@ export default function App() {
     performer.protect(); const c = controls.current;
     switch (control) {
       case "bpm": setPerformanceTempo(value as number); c.bpm = bpmValue.current; break;
-      case "source": if (value !== sourceMode.current) { choose(value as "fake" | "file"); c.kind = sourceMode.current; c.playing = false; c.fileName = c.kind === "file" ? selectedFile.current?.name ?? "" : ""; } break;
+      case "source": if (value !== sourceMode.current) { choose(value as typeof kind); c.kind = sourceMode.current; c.playing = false; c.fileName = c.kind === "file" ? selectedFile.current?.name ?? "" : ""; } break;
+      case "streamUrl": c.streamUrl = value as string; streamUrlValue.current = c.streamUrl; setStreamUrl(c.streamUrl); break;
+      case "tempoRange": changeTempoRange(value as string); c.tempoRange = value as string; c.kind = sourceMode.current; c.playing = false; break;
       case "playback": {
         if (!(source.current instanceof FileSource)) throw new Error("No file is selected");
         const current = source.current, play = value as boolean; c.playing = play; setPlaying(play);
@@ -305,7 +339,7 @@ export default function App() {
     if (control === "bpm") {
       const read = () => ({ bpm: bpmValue.current, override: overrideTempo.current, previous: previousTempo.current });
       const before = read(); writeControl(control, value); const after = read();
-      return snapshotChange(before, after, read, next => { performer.protect(); overrideTempo.current = next.override; previousTempo.current = next.previous; tempo(next.bpm); controls.current.bpm = next.bpm; if (source.current instanceof FileSource) source.current.setTempoOverride(next.override); });
+      return snapshotChange(before, after, read, next => { performer.protect(); overrideTempo.current = next.override; previousTempo.current = next.previous; tempo(next.bpm); controls.current.bpm = next.bpm; if (source.current instanceof FancySource) source.current.setTempoOverride(next.override); });
     }
     if (control === "midiRemove") {
       const target = value as string, before = structuredClone(c.midiMappings);
@@ -322,14 +356,19 @@ export default function App() {
     if (control === "source") {
       const read = () => ({ source: controls.current.kind, playing: controls.current.playing, position: source.current instanceof FileSource ? source.current.audio.currentTime : 0 });
       const before = read(); writeControl(control, value); const after = read();
-      return snapshotChange(before, after, read, next => { writeControl("source", next.source); if (source.current instanceof FileSource) { try { source.current.audio.currentTime = next.position; } catch { /* The browser may wait for media metadata. */ } if (next.playing) writeControl("playback", true); } });
+      return snapshotChange(before, after, read, next => { if (next.playing) throw new Error("Resuming audio needs the person's gesture; select the source and press Play"); writeControl("source", next.source); if (source.current instanceof FileSource) { try { source.current.audio.currentTime = next.position; } catch { /* The browser may wait for media metadata. */ } } });
+    }
+    if (control === "playback") {
+      const read = () => controls.current.playing;
+      const before = read(); writeControl(control, value); const after = read();
+      return snapshotChange(before, after, read, next => { if (next) throw new Error("Resuming audio needs the person's gesture; press Play"); writeControl(control, false); });
     }
     if (control === "uiHidden" || control === "panelOpen") {
       const read = () => ({ hidden: controls.current.uiHidden, open: controls.current.open });
       const before = read(); writeControl(control, value); const after = read();
       return snapshotChange(before, after, read, next => { performer.protect(); controls.current.uiHidden = next.hidden; controls.current.open = next.open; setUiHidden(next.hidden); setOpen(next.open); });
     }
-    const key: Record<string, keyof typeof c> = { bpm: "bpm", playback: "playing", quality: "qualityMode", playlistBeats: "playlistBeats", playlistBars: "playlistBars", playlistRandom: "playlistRandom", playlistPlaying: "playlistPlaying", panelOpen: "open", panelTab: "tab", uiHidden: "uiHidden", midiLearn: "midiLearning" };
+    const key: Record<string, keyof typeof c> = { bpm: "bpm", playback: "playing", streamUrl: "streamUrl", tempoRange: "tempoRange", quality: "qualityMode", playlistBeats: "playlistBeats", playlistBars: "playlistBars", playlistRandom: "playlistRandom", playlistPlaying: "playlistPlaying", panelOpen: "open", panelTab: "tab", uiHidden: "uiHidden", midiLearn: "midiLearning" };
     const field = key[control]; if (!field) throw new Error("Unknown or protected control");
     const read = () => controls.current[field] as JsonValue;
     const before = read(); writeControl(control, value); const after = read();
@@ -344,11 +383,11 @@ export default function App() {
     else if (action === "clear_tempo") { if (pressed) clearTap(); }
     else performer.act(action as Pad, pressed);
     controls.current.bpm = bpmValue.current; const after = read();
-    return snapshotChange(before, after, read, next => { tapClock.current.restore(next.tap); overrideTempo.current = next.override; previousTempo.current = next.previous; tempo(next.bpm); controls.current.bpm = next.bpm; if (source.current instanceof FileSource) source.current.setTempoOverride(next.override); performer.restore(next.performer); });
+    return snapshotChange(before, after, read, next => { tapClock.current.restore(next.tap); overrideTempo.current = next.override; previousTempo.current = next.previous; tempo(next.bpm); controls.current.bpm = next.bpm; if (source.current instanceof FancySource) source.current.setTempoOverride(next.override); performer.restore(next.performer); });
   }
   const agentAdapter: Omit<ReverieAdapter, "stage"> = {
     getScene: () => parsePreset(controls.current.preset), setScene: applyScene, validateShader: compileShader,
-    getState: () => ({ audio: { source: controls.current.kind, name: controls.current.kind === "file" ? controls.current.fileName : "Fake", bpm: controls.current.bpm, playing: controls.current.playing }, quality: controls.current.qualityMode, safe: performer.safe, crossfader: { value: controls.current.crossfader, left: controls.current.left.id, right: controls.current.right.id }, playlist: { ids: controls.current.playlist.map(item => item.id), playing: controls.current.playlistPlaying, beats: controls.current.playlistBeats, bars: controls.current.playlistBars, random: controls.current.playlistRandom }, ui: { panelOpen: controls.current.open, tab: controls.current.tab, hidden: controls.current.uiHidden }, pads: { strobe: performer.strobe, freeze: performer.freeze, hold: performer.hold, blackout: performer.blackout }, midi: { learning: controls.current.midiLearning, targets: controls.current.midiMappings.map(item => item.target) }, recording: outputs.recording }),
+    getState: () => ({ audio: { source: controls.current.kind, name: controls.current.kind === "file" ? controls.current.fileName : controls.current.kind, bpm: controls.current.bpm, tempoRange: controls.current.tempoRange, playing: controls.current.playing }, quality: controls.current.qualityMode, safe: performer.safe, crossfader: { value: controls.current.crossfader, left: controls.current.left.id, right: controls.current.right.id }, playlist: { ids: controls.current.playlist.map(item => item.id), playing: controls.current.playlistPlaying, beats: controls.current.playlistBeats, bars: controls.current.playlistBars, random: controls.current.playlistRandom }, ui: { panelOpen: controls.current.open, tab: controls.current.tab, hidden: controls.current.uiHidden }, pads: { strobe: performer.strobe, freeze: performer.freeze, hold: performer.hold, blackout: performer.blackout }, midi: { learning: controls.current.midiLearning, targets: controls.current.midiMappings.map(item => item.target) }, recording: outputs.recording }),
     changeControl: changeAgentControl, perform: performAgentAction, listPresets: libraryChoices, savePreset: saveLibrary, managePreset: manageLibrary,
     setPlaylist: async (ids, play, alive) => {
       const choices = await libraryChoices(), entries = ids.map(id => { const item = choices.find(choice => choice.id === id); if (!item) throw new Error("Preset no longer exists"); return { id: item.id, preset: item.preset }; });
@@ -369,6 +408,8 @@ export default function App() {
     deviceAction: action => {
       performer.protect();
       if (action === "choose_file") { choose("file"); setTab("Audio"); changeOpen(true); input.current?.click(); }
+      else if (action === "start_audio") { if (sourceMode.current === "fake") throw new Error("Choose an audio source first"); if (sourceMode.current === "file") { if (!(source.current instanceof FileSource)) throw new Error("Choose a file first"); if (!controls.current.playing) void togglePlayback(); } else startLive(); }
+      else if (action === "stop_audio") { if (source.current instanceof FileSource) { source.current.pause(); setPlaying(false); } else audio.input.stop(); }
       else if (action === "import_preset") { setTab("Presets"); presetDeviceActions.current?.importPreset(); }
       else if (action === "import_milk") { setTab("Presets"); presetDeviceActions.current?.importMilk(); }
       else if (action === "export_preset") { setTab("Presets"); presetDeviceActions.current?.exportPreset(); }
@@ -387,24 +428,34 @@ export default function App() {
   const hideUI = () => { setOpen(false); setUiHidden(true); };
   const performance = { mode: qualityMode, setMode: changeMode, tier, gpu, safe, setSafe, wake, fullscreen, toggleFullscreen, hideUI, install, performer, fader, midi, outputs, tap, clearTap, bpm, preset };
   return <main ref={experience} className="experience" onClick={event => { if (uiHidden && !(event.target as HTMLElement).closest("button")) setUiHidden(false); }}>
-    {gpu.webgl2 ? <StageBoundary><Orb source={source} preset={preset} weights={player.weights} governor={governor} safe={safe} onTier={setTier} performer={performer} onShaderDiagnostic={onShaderDiagnostic} onShaderDisable={onShaderDisable} onExpressionStatus={onExpressionStatus} /></StageBoundary> : <div className="stage-fallback" role="status">WebGL 2 is unavailable. Update your browser or enable hardware acceleration to view the visuals; the controls remain available.</div>}
+    {gpu.webgl2 ? <StageBoundary><Orb source={source} preset={preset} weights={player.weights} governor={governor} safe={safe || kind !== "fake"} onTier={setTier} performer={performer} onShaderDiagnostic={onShaderDiagnostic} onShaderDisable={onShaderDisable} onExpressionStatus={onExpressionStatus} /></StageBoundary> : <div className="stage-fallback" role="status">WebGL 2 is unavailable. Update your browser or enable hardware acceleration to view the visuals; the controls remain available.</div>}
     <div className="ambient-ring" aria-hidden="true" />
+    {(audio.state.capturing || audio.state.status === "requesting" || audio.state.status === "needs-gesture") && <CaptureIndicator className="capture-indicator" state={audio.state} onStop={() => audio.input.stop()} onResume={audio.resume} onSharingChange={audio.setLiveSharing} />}
     <AgentHighlight event={agent.latest} container={experience} />
     <input ref={input} className="file-input" type="file" accept="audio/*" onChange={load} tabIndex={-1} aria-label="Choose an audio file" />
     <header className="masthead" hidden={uiHidden}><div className="mark" aria-hidden="true">✳</div><div><div className="brand">REVERIE</div><div className="eyebrow">A SPACE FOR SOUND</div></div></header>
     <button ref={launcher} className="controls-trigger" hidden={open || uiHidden} onClick={() => setOpen(true)} aria-label="Open controls" aria-expanded={open}>☰ <span>Controls</span></button>
-    <div className="caption" hidden={uiHidden} aria-hidden="true"><span className="caption-line" /> <div><span className="caption-title">{preset.name.toUpperCase()}</span><span className="caption-sub">{kind === "fake" ? `SYNTHETIC PULSE · ${bpm} BPM` : fileName || "SELECT AN AUDIO FILE"}</span></div></div>
+    <div className="caption" hidden={uiHidden} aria-hidden="true"><span className="caption-line" /> <div><span className="caption-title">{preset.name.toUpperCase()}</span><span className="caption-sub">{kind === "fake" ? `SYNTHETIC PULSE · ${bpm} BPM` : kind === "file" ? fileName || "SELECT AN AUDIO FILE" : kind === "microphone" ? "MICROPHONE" : kind === "tab" ? "TAB AUDIO" : "STREAM"}</span></div></div>
     {appMessage && <div className="global-error" role="alert" hidden={uiHidden}>{appMessage} <button onClick={() => setAppMessage("")}>Dismiss</button></div>}
     {agent.pending && (!open || tab !== "Agent") && <div className="agent-proposal-notice" role="status">Your agent has a proposal. <Button onClick={() => { setUiHidden(false); setTab("Agent"); setOpen(true); }}>Review proposal</Button></div>}
-    <div className="sr-only" role="status" aria-live="polite">Preset: {preset.name}. Source: {kind === "fake" ? `synthetic pulse, ${bpm} beats per minute` : fileName || "file, none selected"}. Safe mode {safe ? "on" : "off"}.</div>
-    <div className="safety-note" hidden={uiHidden}>{safe ? "SAFE MODE ON · LIMITED BRIGHTNESS" : preset.alwaysLimit || preset.feedback.warpField ? "PRESET FLASH LIMITER ON" : preset.layers.some(layer => layer.type === "shader" && layer.enabled) ? "SHADER FLASH LIMITER ON" : preset.modulation.some(link => link.source === "expression") ? "EXPRESSION FLASH LIMITER ON" : "SAFE MODE OFF"}</div>
+    <div className="sr-only" role="status" aria-live="polite">Preset: {preset.name}. Source: {kind === "fake" ? `synthetic pulse, ${bpm} beats per minute` : kind === "file" ? fileName || "file, none selected" : kind}. Safe mode {safe ? "on" : "off"}.</div>
+    <div className="safety-note" hidden={uiHidden}>{safe ? "SAFE MODE ON · LIMITED BRIGHTNESS" : kind !== "fake" ? "AUDIO FLASH LIMITER ON" : preset.alwaysLimit || preset.feedback.warpField ? "PRESET FLASH LIMITER ON" : preset.layers.some(layer => layer.type === "shader" && layer.enabled) ? "SHADER FLASH LIMITER ON" : preset.modulation.some(link => link.source === "expression") ? "EXPRESSION FLASH LIMITER ON" : "SAFE MODE OFF"}</div>
     {uiHidden && <button className="show-ui" onClick={() => setUiHidden(false)}>Show UI</button>}
     <ControlPanel open={open} close={() => setOpen(false)} small={small} tab={tab} setTab={setTab} preset={preset} setPreset={setPreset} player={player} performance={performance} shaderDiagnostics={shaderDiagnostics} onShaderRetry={onShaderRetry} expressionErrors={expressionErrors} agent={<AgentSurface agent={agent} />} presetDeviceActions={presetDeviceActions} libraryRevision={libraryRevision} audio={<>
-      <Select label="Sound source" list={[{value:"fake",label:"Fake"},{value:"file",label:"File"}]} value={kind} onValueChange={v => choose(v as "fake" | "file")} />
-      {kind === "fake" ? <><Slider label="Tempo (BPM)" min={40} max={200} step={1} value={bpm} showValue onValueChange={tempo} /><p className="hint">A quiet rhythm, made for exploring.</p></> : <>
+      <Select label="Sound source" list={[{value:"fake",label:"Synthetic pulse"},{value:"file",label:"File"},{value:"microphone",label:"Microphone"},{value:"tab",label:"Tab / system audio"},{value:"stream",label:"Stream URL"}]} value={kind} onValueChange={v => choose(v as typeof kind)} />
+      <Select label="Expected tempo range" list={[{value:"wide",label:"60–180 BPM"},{value:"slow",label:"60–100 BPM"},{value:"fast",label:"120–180 BPM"}]} value={tempoRange} onValueChange={changeTempoRange} />
+      {kind === "fake" ? <><Slider label="Tempo (BPM)" min={40} max={200} step={1} value={bpm} showValue onValueChange={tempo} /><p className="hint">A quiet rhythm, made for exploring.</p></> : kind === "file" ? <>
         <Button onClick={() => input.current?.click()}>Choose a file</Button><p className="hint filename">{fileName || "Your file stays on this device."}</p>
-        {fileName && <Button onClick={togglePlayback}>{playing ? "Pause" : "Play"}</Button>}{message && <p role="alert" className="error">{message}</p>}
+        {fileName && <Button onClick={togglePlayback}>{playing ? "Pause" : "Play"}</Button>}
+      </> : <>
+        {kind === "stream" && <label>Audio stream URL <input type="url" value={streamUrl} onChange={event => setStreamUrl(event.target.value)} placeholder="https://…" /></label>}
+        {kind === "tab" && <p className="hint">Tab audio is available in supported desktop browsers. Select audio in the browser's sharing dialog.</p>}
+        {kind === "stream" && <p className="hint">The stream server must allow cross-origin access.</p>}
+        <Button onClick={startLive}>Start {kind === "microphone" ? "microphone" : kind === "tab" ? "tab audio" : "stream"}</Button>
+        {audio.state.status === "running" && <Button onClick={() => audio.input.stop()}>Stop audio</Button>}
       </>}
+      {audio.state.status !== "idle" && audio.state.status !== "running" && audio.state.status !== "stopped" && <p role="status" className="hint">{audio.state.status === "cors-blocked" ? "The stream server does not allow cross-origin access. Try a different stream." : audio.state.error?.message || `Audio: ${audio.state.status}. The synthetic pulse remains available.`}</p>}
+      {message && <p role="alert" className="error">{message}</p>}
     </>} />
   </main>;
 }

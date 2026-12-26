@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { FIRST_LIGHT, parsePreset } from "./preset";
-import { defaultLink, ModulationEvaluator, parameters, setParameter } from "./modulation";
+import { defaultLink, flashingTarget, ModulationEvaluator, parameters, setParameter } from "./modulation";
 import type { Signals } from "../audio/SignalSource";
 const signals: Signals = { bass: .5, mid: 0, treble: 0, level: 0, beat: 0, beatPhase: 0, bpm: 0, bpmConfidence: 0, kick: 0, snare: 0, hat: 0, brightness: 0, flux: 0 };
 const target = "colour.hue";
@@ -12,6 +12,17 @@ function evaluator(changes: Partial<ReturnType<typeof defaultLink>>) {
   return { mod, preset, binding: mod.bind(target) };
 }
 describe("modulation", () => {
+  it("marks brightness, colour, feedback, bloom and layer outputs as flashing", () => {
+    for (const target of ["colour.hue", "colour.lightness", "feedback.tint.red", "feedback.decay", "post.bloom.params.strength", "layers.any.params.intensity", "layers.any.params.opacity"]) expect(flashingTarget(target), target).toBe(true);
+    expect(flashingTarget("camera.radius")).toBe(false);
+  });
+  it("keeps the fancy-audio light cap across scene reconfiguration", () => {
+    const { mod, binding, preset } = evaluator({ source: "beat", amount: -.4, smooth: 0 });
+    const active = { ...signals, beat: 0 }; const values: number[] = [];
+    for (let i = 0; i < 12; i++) { active.beat = i % 2; mod.configure(preset); mod.evaluate(active, .05); values.push(binding.value); }
+    let changes = 0; for (let i = 1; i < values.length; i++) if (Math.abs(values[i] - values[i - 1]) > .01) changes++;
+    expect(changes).toBeLessThanOrEqual(3);
+  });
   it("applies signed amount, curves and output limits", () => {
     const { mod, binding } = evaluator({ curve: "ease-in", amount: -.8, min: .4, max: .9 });
     mod.evaluate(signals, 1 / 60); expect(binding.value).toBeCloseTo(.5);
