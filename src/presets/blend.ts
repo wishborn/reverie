@@ -61,7 +61,7 @@ export function blendPresets(from: Preset, to: Preset, progress: number): BlendF
   });
   const bounds = new Map(parameters(result).map(parameter => [parameter.target, parameter]));
   const links = to.modulation.map(link => {
-    const index = remaining.findIndex(old => old.target === link.target && old.source === link.source && old.curve === link.curve);
+    const index = remaining.findIndex(old => old.target === link.target && old.source === link.source && old.curve === link.curve && (link.source !== "expression" || old.expression === link.expression));
     if (index < 0) {
       const bound = bounds.get(link.target);
       return { ...link, amount: link.amount * t, min: lerp(bound?.min ?? link.min, link.min, t), max: lerp(bound?.max ?? link.max, link.max, t) };

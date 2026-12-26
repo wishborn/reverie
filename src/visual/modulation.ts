@@ -1,9 +1,10 @@
 import { LAYER_REGISTRY, type Preset } from "./preset";
 import type { Signals } from "../audio/SignalSource";
+import { compileExpression, type Expression } from "./expression";
 
-export const SOURCES = ["none", "bass", "mid", "treble", "level", "kick", "snare", "hat", "beat", "brightness"] as const;
+export const SOURCES = ["none", "bass", "mid", "treble", "level", "kick", "snare", "hat", "beat", "brightness", "expression"] as const;
 export const CURVES = ["linear", "ease-in", "ease-out", "smoothstep"] as const;
-export type ModulationEntry = { target: string; source: typeof SOURCES[number]; amount: number; curve: typeof CURVES[number]; min: number; max: number; smooth: number };
+export type ModulationEntry = { target: string; source: typeof SOURCES[number]; amount: number; curve: typeof CURVES[number]; min: number; max: number; smooth: number; expression?: string };
 export type Parameter = { target: string; label: string; group: string; value: number; min: number; max: number; step: number };
 const clamp = (n: number, min: number, max: number) => Math.max(min, Math.min(max, n));
 
@@ -43,10 +44,15 @@ export function validateModulation(preset: Preset) {
   if (!Array.isArray(preset.modulation) || preset.modulation.length > 256) throw new Error("invalid modulation array");
   const descriptors = new Map(parameters(preset).map(p => [p.target, p]));
   for (const link of preset.modulation) {
-    if (!link || typeof link !== "object" || Object.keys(link).some(k => !["target", "source", "amount", "curve", "min", "max", "smooth"].includes(k))) throw new Error("invalid modulation");
+    if (!link || typeof link !== "object" || Object.keys(link).some(k => !["target", "source", "amount", "curve", "min", "max", "smooth", "expression"].includes(k))) throw new Error("invalid modulation");
     const p = descriptors.get(link.target);
     if (!p) throw new Error("invalid modulation target");
     if (!SOURCES.includes(link.source) || !CURVES.includes(link.curve) || !Number.isFinite(link.amount) || link.amount < -1 || link.amount > 1 || !Number.isFinite(link.min) || !Number.isFinite(link.max) || link.min < p.min || link.max > p.max || link.min > link.max || !Number.isFinite(link.smooth) || link.smooth < 0 || link.smooth > 5) throw new Error("invalid modulation settings");
+    if (link.source === "expression" && typeof link.expression !== "string") throw new Error("missing expression");
+    if (link.expression !== undefined) {
+      if (typeof link.expression !== "string") throw new Error("invalid expression");
+      try { compileExpression(link.expression); } catch (error) { throw new Error(`invalid expression: ${error instanceof Error ? error.message : "syntax error"}`); }
+    }
   }
 }
 export function setParameter(preset: Preset, target: string, value: number): Preset {
@@ -71,19 +77,30 @@ export function setParameter(preset: Preset, target: string, value: number): Pre
   }
   return next;
 }
-type RuntimeLink = { link: ModulationEntry; current: number };
-export type Binding = { value: number; base: number; p: Parameter; links: RuntimeLink[] };
+type RuntimeLink = { link: ModulationEntry; current: number; expression?: Expression; valid: boolean };
+export type Binding = { value: number; base: number; p: Parameter; links: RuntimeLink[]; expressionFailed: boolean };
 /** Bindings and signal reads are reused. Allocation happens only when the scene JSON changes. */
 export class ModulationEvaluator {
   private readonly byTarget = new Map<string, Binding>();
+  private readonly expressions = new Map<string, Expression>();
   private bindings: Binding[] = [];
+  constructor(private readonly reportExpression?: (target: string, failed: boolean) => void) {}
   configure(preset: Preset) {
     this.bindings = parameters(preset).map(p => {
       let b = this.byTarget.get(p.target);
-      if (!b) { b = { value: p.value, base: p.value, p, links: [] }; this.byTarget.set(p.target, b); }
+      if (!b) { b = { value: p.value, base: p.value, p, links: [], expressionFailed: false }; this.byTarget.set(p.target, b); }
       b.base = p.value; b.p = p;
       const previous = b.links;
-      b.links = preset.modulation.filter(link => link.target === p.target).map((link, index) => ({ link, current: previous[index]?.current ?? 0 }));
+      b.links = preset.modulation.filter(link => link.target === p.target).map((link, index) => {
+        let expression: Expression | undefined;
+        if (link.source === "expression" && typeof link.expression === "string") {
+          expression = this.expressions.get(link.expression);
+          if (!expression) {
+            try { expression = compileExpression(link.expression); if (this.expressions.size >= 512) this.expressions.clear(); this.expressions.set(link.expression, expression); } catch { /* Invalid in-memory data falls back to base. */ }
+          }
+        }
+        return { link, current: previous[index]?.current ?? 0, expression, valid: false };
+      });
       return b;
     });
   }
@@ -92,13 +109,21 @@ export class ModulationEvaluator {
     if (!b) throw new Error(`Unknown parameter ${target}`);
     return b;
   }
-  evaluate(signals: Readonly<Signals>, dt: number) {
+  evaluate(signals: Readonly<Signals>, dt: number, time = 0) {
     for (let i = 0; i < this.bindings.length; i++) {
       const b = this.bindings[i], p = b.p;
       let value = b.base;
+      let expressionFailed = false;
       for (let j = 0; j < b.links.length; j++) {
         const state = b.links[j], m = state.link;
         if (m.source === "none") { state.current = 0; continue; }
+        if (m.source === "expression") {
+          const result = state.expression?.(signals, time);
+          state.valid = result !== undefined && Number.isFinite(result);
+          if (state.valid) value += (result! - b.base) * m.amount;
+          else expressionFailed = true;
+          continue;
+        }
         let s = clamp(signals[m.source], 0, 1);
         if (m.curve === "ease-in") s *= s;
         else if (m.curve === "ease-out") s = 1 - (1 - s) * (1 - s);
@@ -108,9 +133,14 @@ export class ModulationEvaluator {
         state.current += (delta - state.current) * alpha;
         value += state.current;
       }
+      if (b.expressionFailed !== expressionFailed) {
+        b.expressionFailed = expressionFailed;
+        this.reportExpression?.(p.target, expressionFailed);
+      }
+      if (expressionFailed) { b.value = b.base; continue; }
       for (let j = 0; j < b.links.length; j++) {
-        const m = b.links[j].link;
-        if (m.source !== "none") value = clamp(value, m.min, m.max);
+        const state = b.links[j], m = state.link;
+        if (m.source !== "none" && (m.source !== "expression" || state.valid)) value = clamp(value, m.min, m.max);
       }
       value = clamp(value, p.min, p.max);
       b.value = p.step === 1 ? Math.round(value) : value;

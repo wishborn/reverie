@@ -20,6 +20,14 @@ Choose a beat count for transitions and add looks to the playlist; its bar timin
 
 Preset schema version 2 adds tags, palette and parameter locks. Version 1 scenes migrate automatically when imported or loaded from a share link. Files and links are validated and limited in size before rendering. Playlists are stored locally in browser storage; clearing site data removes the local library and playlist.
 
+## Expressions
+
+Choose **Expression** in any control's React to menu and enter a formula, such as `0.5 + bass * 0.3 * sin(time)` or `beat > 0.8 ? 1 : 0.2`. The expression gives the control's value directly; its output is clamped to that control's range. Invalid input stays in the editor, reports the error and uses the slider value. Division by zero and other non-finite results also fall back to the slider until the result is valid. A controller keyboard is available beside the field. Valid formulas are stored with presets and travel in files and share links; invalid saved formulas are rejected on load.
+
+Signals are `bass`, `mid`, `treble`, `level`, `beat`, `beatPhase`, `kick`, `snare`, `hat`, `brightness`, `flux`, `bpm`, `bpmConfidence` and `time` (seconds). Reduced motion holds `time` at zero. Numbers support decimal and scientific notation. Operators include `+ - * / %`, powers `^` or `**`, comparisons `< <= > >= == !=`, logical `! && ||`, parentheses and `condition ? yes : no`; comparisons and logical operators return 0 or 1. Powers associate right to left, so `-2^2` is `-4`.
+
+Functions are `sin`, `cos`, `tan`, `abs`, `floor`, `fract`, `noise`, `min`, `max`, `clamp`, `mix`, `step`, `smoothstep` and `pulse`. `noise(x)` is deterministic and returns a value from 0 up to 1; `pulse(phase, width)` returns 1 while the fractional phase is below the width, which is clamped to 0–1. `clamp(x, min, max)`, `mix(a, b, t)`, `step(edge, x)` and `smoothstep(edge0, edge1, x)` use those argument orders. Formulas are limited to 512 characters, 256 tokens and depth 32, with no loops, property access or access to globals. Expression-driven visuals always go through the final flash limiter, even when safe mode is off.
+
 ## Shader layers
 
 In Layers, add a shader and choose SDF shapes, beat-merging metaballs, a kaleidoscopic fractal or volumetric fog. Each is editable GLSL, with intensity, scale and motion controls that can be modulated. Apply compiles the draft in WebGL; errors are shown inline and the last working shader stays visible. Shaders are saved in preset files and share links. Source is limited to 8 KiB and treated as text, not script.
