@@ -1,0 +1,85 @@
+export type Blend = "normal" | "add";
+export type Layer =
+  | { id: string; type: "geometry"; enabled: boolean; blend: Blend; params: { detail: number; bass: number; pulse: number } }
+  | { id: string; type: "particles"; enabled: boolean; blend: Blend; params: { count: number; size: number; speed: number } }
+  | { id: string; type: "spectrum"; enabled: boolean; blend: Blend; params: { bars: number; radius: number } };
+export type PostEffect =
+  | { type: "bloom"; enabled: boolean; params: { strength: number; radius: number; threshold: number } }
+  | { type: "kaleidoscope"; enabled: boolean; params: { segments: number } };
+export interface Preset {
+  version: 1; name: string; layers: Layer[];
+  feedback: { enabled: boolean; blend: "under" | "over"; zoom: number; rotate: number; swirl: number; decay: number; tint: string };
+  post: PostEffect[];
+}
+
+/** Plain JSON: later preset storage can save this without serializing renderer objects. */
+export const FIRST_LIGHT: Preset = {
+  version: 1, name: "First light",
+  layers: [
+    { id: "orb", type: "geometry", enabled: true, blend: "normal", params: { detail: 20, bass: 0.14, pulse: 0.10 } },
+    { id: "swarm", type: "particles", enabled: true, blend: "add", params: { count: 900, size: 0.028, speed: 0.32 } },
+    { id: "ring", type: "spectrum", enabled: true, blend: "add", params: { bars: 48, radius: 1.75 } },
+  ],
+  feedback: { enabled: true, blend: "under", zoom: 1.004, rotate: 0.002, swirl: 0.004, decay: 0.94, tint: "#b8a4ff" },
+  post: [
+    { type: "bloom", enabled: true, params: { strength: 0.32, radius: 0.35, threshold: 0.58 } },
+    { type: "kaleidoscope", enabled: false, params: { segments: 6 } },
+  ],
+};
+
+type Rule = { min: number; max: number; integer?: boolean };
+export const LAYER_REGISTRY = {
+  geometry: { detail: { min: 4, max: 32, integer: true }, bass: { min: 0, max: 0.3 }, pulse: { min: 0, max: 0.2 } },
+  particles: { count: { min: 1, max: 3000, integer: true }, size: { min: 0.005, max: 0.1 }, speed: { min: 0, max: 1 } },
+  spectrum: { bars: { min: 8, max: 128, integer: true }, radius: { min: 1.4, max: 3 } },
+} satisfies Record<Layer["type"], Record<string, Rule>>;
+
+function object(value: unknown, label: string): Record<string, unknown> {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) throw new Error(`${label} must be an object`);
+  return value as Record<string, unknown>;
+}
+function keys(value: Record<string, unknown>, allowed: string[], label: string) {
+  for (const key of Object.keys(value)) if (!allowed.includes(key)) throw new Error(`unknown ${label}.${key}`);
+}
+function numeric(value: unknown, rule: Rule, label: string): void {
+  if (typeof value !== "number" || !Number.isFinite(value) || value < rule.min || value > rule.max || (rule.integer && !Number.isInteger(value))) throw new Error(`${label} is out of range`);
+}
+function flag(value: unknown, label: string) { if (typeof value !== "boolean") throw new Error(`${label} must be boolean`); }
+function fields(value: unknown, rules: Record<string, Rule>, label: string) {
+  const params = object(value, label);
+  for (const [key, rule] of Object.entries(rules)) numeric(params[key], rule, `${label}.${key}`);
+  for (const key of Object.keys(params)) if (!Object.hasOwn(rules, key)) throw new Error(`unknown ${label}.${key}`);
+}
+
+/** Reject bad saved data before it can allocate GPU resources or reach shaders. */
+export function parsePreset(input: unknown): Preset {
+  const p = object(input, "preset");
+  keys(p, ["version", "name", "layers", "feedback", "post"], "preset");
+  if (p.version !== 1 || typeof p.name !== "string" || !p.name.trim() || p.name.length > 100) throw new Error("invalid preset identity");
+  if (!Array.isArray(p.layers) || p.layers.length > 12) throw new Error("invalid layers");
+  const ids = new Set<string>();
+  for (const raw of p.layers) {
+    const l = object(raw, "layer");
+    keys(l, ["id", "type", "enabled", "blend", "params"], "layer");
+    if (typeof l.id !== "string" || !/^[a-zA-Z0-9_-]{1,64}$/.test(l.id) || ids.has(l.id)) throw new Error("invalid or duplicate layer id");
+    ids.add(l.id); flag(l.enabled, "layer.enabled");
+    if (l.blend !== "normal" && l.blend !== "add") throw new Error("invalid layer blend");
+    if (typeof l.type !== "string" || !Object.hasOwn(LAYER_REGISTRY, l.type)) throw new Error("unknown layer type");
+    fields(l.params, LAYER_REGISTRY[l.type as keyof typeof LAYER_REGISTRY], `layer.${l.type}`);
+  }
+  const f = object(p.feedback, "feedback"); keys(f, ["enabled", "blend", "zoom", "rotate", "swirl", "decay", "tint"], "feedback"); flag(f.enabled, "feedback.enabled");
+  if (f.blend !== "under" && f.blend !== "over") throw new Error("invalid feedback blend");
+  for (const [key, rule] of Object.entries({ zoom: { min: 0.98, max: 1.02 }, rotate: { min: -0.02, max: 0.02 }, swirl: { min: -0.03, max: 0.03 }, decay: { min: 0, max: 0.98 } })) numeric(f[key], rule, `feedback.${key}`);
+  if (typeof f.tint !== "string" || !/^#[0-9a-f]{6}$/i.test(f.tint)) throw new Error("invalid feedback tint");
+  if (!Array.isArray(p.post) || p.post.length !== 2) throw new Error("invalid post chain");
+  const types = new Set<string>();
+  for (const raw of p.post) {
+    const effect = object(raw, "effect"); keys(effect, ["type", "enabled", "params"], "effect"); flag(effect.enabled, "effect.enabled");
+    if (typeof effect.type !== "string" || types.has(effect.type)) throw new Error("invalid effect type");
+    types.add(effect.type);
+    if (effect.type === "bloom") fields(effect.params, { strength: { min: 0, max: 0.5 }, radius: { min: 0, max: 1 }, threshold: { min: 0, max: 1 } }, "bloom");
+    else if (effect.type === "kaleidoscope") fields(effect.params, { segments: { min: 2, max: 12, integer: true } }, "kaleidoscope");
+    else throw new Error("unknown effect type");
+  }
+  return structuredClone(input) as Preset;
+}
