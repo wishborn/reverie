@@ -67,14 +67,14 @@ Open **Controls → Agent** and start a shared session. Copy the Reverie agent p
 The fragment link contains `&`, so quote it when using the client:
 
 ```sh
-npx -y mcp-relay-client@0.5.1 "<share-link>" tools
+npx -y mcp-relay-client@0.6.0 "<share-link>" tools
 ```
 
 The agent can inspect the scene and local presets, set bounded parameters and expressions, edit and reorder validated layers, set the control view and solo a layer, perform, and propose preset or playlist changes. Audio measurements, including levels and beat summaries, are off by default for every source. After starting a source, turn on **Let my agent hear** beside the capture indicator to share its measurements; they can reveal when someone is present or speaking. Use a trusted click, tap, keyboard activation or the physical gamepad's A button. Some browsers may still require a click or tap for a microphone or shared tab. No pre-consent history is shared. Turning the switch off, stopping or changing the source, or ending the agent session revokes sharing. Audio itself is not sent. A new capture requires a new opt-in.
 
 The agent can also propose an audio modulation graph. Review its nodes and output names in **Agent**, then accept or reject it. Outputs name the parameters shown by `reverie_get_scene`; while a real source runs, an accepted graph overrides ordinary modulation for those parameters, bounded to each parameter's range. Brightness and colour outputs must be marked as flashing and are additionally rate-limited; the final limiter stays active. The graph lasts for the current page and is not saved into presets. Safe mode and the final flash limiter cannot be changed through agent tools. File pickers, recording, downloads and browser permissions remain under the person's control.
 
-The browser connects to the agent-integrations relay through same-origin `/agent-relay`; Vite proxies this path to `127.0.0.1:8787` in development and preview. Run the relay separately on loopback, for example `npx agent-integrations-relay --host 127.0.0.1 --port 8787`. The relay wire protocol uses a token in its request query; reverse proxies and access/error logs must omit or redact that query. Reverie's Vite proxy errors redact it. If the relay cannot be reached during Stop, the page disconnects locally and reports that the remote session must expire at the relay.
+The browser connects to the agent-integrations relay through same-origin `/agent-relay`; Vite proxies this path to `127.0.0.1:8787` in development and preview. Run the relay separately on loopback, for example `npx agent-integrations-relay --host 127.0.0.1 --port 8787`. The browser's direct fancy-cf-relay 0.3.1 channel and unregister request still put the token in the query, so the relay must allow legacy query tokens and reverse proxies and access/error logs must omit or redact that query. Reverie's Vite proxy errors redact it. If the relay cannot be reached during Stop, the page disconnects locally and reports that the remote session must expire at the relay.
 
 ## Performing and outputs
 
