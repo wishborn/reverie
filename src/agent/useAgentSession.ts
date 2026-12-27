@@ -1,13 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { attachRelay, clearUndoStack, createSessionDescriptor, MicroMcpServer, undoOne, useAgentActivity, type AgentActivity, type SessionDescriptor } from "@particle-academy/agent-integrations";
-import { createRelayChannel, type RelayChannelHandle } from "@particle-academy/fancy-cf-relay";
+import { type RelayChannelHandle } from "@particle-academy/fancy-cf-relay";
+import { registerSession, sessionChannel } from "./relay";
 import { registerReverieBridge, type Pending, type ReverieAdapter } from "./bridge";
 import { registerAudioBridge, type AudioBridge, type PendingAudioGraph } from "@particle-academy/agent-integrations/bridges/audio";
 import { SIGNALS } from "@particle-academy/fancy-audio/analysis";
 import type { SharedAudio } from "../audio/SharedAudio";
 import type { SceneAudioModulator } from "../audio/SceneAudioModulator";
 
-const BASE = "/agent-relay";
 type Live = { session: SessionDescriptor; channel: RelayChannelHandle; close: () => void; endGesture: () => void; audio: AudioBridge };
 export function useAgentSession(adapter: Omit<ReverieAdapter, "stage">, audio: { input: SharedAudio; modulator: SceneAudioModulator }) {
   const adapterRef = useRef(adapter); adapterRef.current = adapter;
@@ -18,27 +18,28 @@ export function useAgentSession(adapter: Omit<ReverieAdapter, "stage">, audio: {
   const [status, setStatus] = useState("Not sharing"), [connected, setConnected] = useState(false), [busy, setBusy] = useState(false);
   const { events, latest } = useAgentActivity(session ? { agentId: session.id } : { agentId: "no-session" }, { capacity: 80 });
   const activity: AgentActivity[] = events.map((event, index) => ({ id: `${event.timestamp}-${index}`, at: event.timestamp, kind: event.meta?.failed ? "error" : "tool", source: event.action, text: event.target.label ?? "Updated Reverie" }));
-  const unregister = useCallback(async (descriptor: SessionDescriptor) => {
-    // Never include the token or request URL in an error shown or logged.
-    try { const response = await fetch(`${BASE}/${encodeURIComponent(descriptor.id)}/unregister?token=${encodeURIComponent(descriptor.token)}`, { method: "POST", keepalive: true }); return response.ok || response.status === 410; } catch { return false; }
-  }, []);
   const stop = useCallback(() => {
     serial.current++; registering.current?.abort(); registering.current = null; const current = live.current; live.current = null;
     pendingRef.current = null; audioRef.current.input.setSharing(false, true); if (mounted.current) { setSession(null); setConnected(false); setPending(null); setAudioPending(null); setBusy(false); setStatus("Not sharing"); }
     if (current) {
       current.channel.stop(); current.close(); clearUndoStack(current.session.id);
-      const version = serial.current;
-      void unregister(current.session).then(ok => { if (!ok && mounted.current && version === serial.current) setStatus("Relay unreachable; the stopped session will expire at the relay."); });
+      void current.channel.unregister();
     }
-  }, [unregister]);
+  }, []);
   const start = useCallback(async () => {
     if (live.current || busy) return;
     const version = ++serial.current, descriptor = createSessionDescriptor(); setBusy(true); setStatus("Starting relay…");
     const abort = new AbortController(); registering.current = abort;
+    let transport: ReturnType<typeof attachRelay>;
+    const channel = sessionChannel({ session: descriptor.id, token: descriptor.token,
+      onFrame: raw => { if (version !== serial.current) return; setConnected(true); void transport.deliverFromRemote(raw).catch(() => { if (version === serial.current) setStatus("Could not process a relay message"); }); },
+      onOpen: () => { if (version === serial.current) setStatus("Ready for an agent"); },
+      onError: () => { if (version === serial.current) setStatus("Relay connection interrupted"); },
+    });
     try {
-      const response = await fetch(`${BASE}/register`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ session: descriptor.id, token: descriptor.token }), signal: abort.signal });
+      const response = await registerSession(descriptor, abort.signal);
       if (!response.ok) throw new Error("Relay registration failed");
-      if (version !== serial.current || !mounted.current) { void unregister(descriptor); return; }
+      if (version !== serial.current || !mounted.current) { void channel.unregister(); return; }
       const alive = () => version === serial.current && mounted.current;
       const check = () => { if (!alive()) throw new Error("Session ended"); };
       const proxy: ReverieAdapter = {
@@ -55,21 +56,15 @@ export function useAgentSession(adapter: Omit<ReverieAdapter, "stage">, audio: {
       const server = new MicroMcpServer({ info: { name: "Reverie", version: "0.1.0" }, instructions: "Drive Reverie using its tools. Scene, playlist and audio graph proposals require the person's acceptance. Audio values are available only while the person enables sharing. Name graph outputs after parameters in reverie_get_scene; brightness, colour, bloom, feedback tint/decay and layer outputs require flashing: true. Accepted graph outputs override ordinary modulation within parameter bounds while real audio runs." });
       const bridge = registerReverieBridge(server, { adapter: proxy, agent: { id: descriptor.id, name: "Your agent", color: "#b8a4ff" } });
       const audioBridge = registerAudioBridge(server, { adapter: { input: audioRef.current.input, signals: SIGNALS, modulator: audioRef.current.modulator }, agent: { id: descriptor.id, name: "Your agent", color: "#b8a4ff" }, onPending: value => { if (alive()) setAudioPending(value); } });
-      let transport: ReturnType<typeof attachRelay>;
-      const channel = createRelayChannel({ baseUrl: BASE, session: descriptor.id, token: descriptor.token,
-        onFrame: raw => { if (version !== serial.current) return; setConnected(true); void transport.deliverFromRemote(raw).catch(() => { if (version === serial.current) setStatus("Could not process a relay message"); }); },
-        onOpen: () => { if (version === serial.current) setStatus("Ready for an agent"); },
-        onError: () => { if (version === serial.current) setStatus("Relay connection interrupted"); },
-      });
       transport = attachRelay(server, channel.channel);
       live.current = { session: descriptor, channel, endGesture: bridge.endGesture, audio: audioBridge, close: () => { transport.close(); audioBridge.dispose(); bridge.dispose(); } };
       setSession(descriptor); await channel.start();
       if (version === serial.current) setBusy(false);
     } catch {
       if (version === serial.current && mounted.current) { stop(); setStatus("Couldn't start the relay. Check that it is running."); }
-      void unregister(descriptor);
+      channel.stop(); void channel.unregister();
     } finally { if (registering.current === abort) registering.current = null; }
-  }, [busy, stop, unregister]);
+  }, [busy, stop]);
   const accept = useCallback(async () => {
     const proposal = pendingRef.current; if (!proposal) return;
     pendingRef.current = null; setPending(null); setBusy(true);
