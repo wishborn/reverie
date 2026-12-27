@@ -1,6 +1,7 @@
-import { Component, useCallback, useEffect, useRef, useState, type ChangeEvent, type ReactNode } from "react";
+import { Component, lazy, Suspense, useCallback, useEffect, useRef, useState, type ChangeEvent, type ReactNode } from "react";
 import { Button, Select, Slider, Switch } from "@particle-academy/react-fancy";
 import { ControlPanel, TABS } from "./panel/ControlPanel";
+import { LAYER_NAMES } from "./panel/layerControls";
 import { FakeSource } from "./audio/FakeSource";
 import { FileSource } from "./audio/FileSource";
 import { FancySource } from "./audio/FancySource";
@@ -37,6 +38,8 @@ import { AgentSurface } from "./agent/AgentSurface";
 import { AgentHighlight } from "./agent/AgentHighlight";
 import type { PresetDeviceActions } from "./panel/PresetsPanel";
 import type { JsonValue } from "@particle-academy/agent-integrations";
+
+const GraphEditor = lazy(() => import("./panel/GraphEditor").then(module => ({ default: module.GraphEditor })));
 
 class StageBoundary extends Component<{ children: ReactNode }, { failed: boolean }> {
   state = { failed: false };
@@ -130,13 +133,24 @@ export default function App() {
   useEffect(() => { if (soloId && !preset.layers.some(layer => layer.id === soloId)) setSoloId(""); if (previewId && !preset.layers.some(layer => layer.id === previewId)) setPreviewId(""); }, [preset.layers, soloId, previewId]);
   useEffect(() => { if (!open) setPreviewId(""); }, [open]);
   const currentPreset = useRef(preset); currentPreset.current = preset;
-  const [audioGraph] = useState(() => new SceneAudioModulator(() => latestAudio.current, () => currentPreset.current));
+  const [audioGraph] = useState(() => new SceneAudioModulator(() => latestAudio.current, () => currentPreset.current, graph => { performer.protect(); setPreset(value => ({ ...value, audioGraph: graph })); }));
   const [shaderDiagnostics, setShaderDiagnostics] = useState<Record<string, string>>({});
   const [expressionErrors, setExpressionErrors] = useState<Record<string, boolean>>({});
   const onExpressionStatus = useCallback((target: string, failed: boolean) => setExpressionErrors(value => value[target] === failed ? value : { ...value, [target]: failed }), []);
   const onShaderDiagnostic = useCallback((id: string, message: string) => setShaderDiagnostics(value => value[id] === message ? value : { ...value, [id]: message }), []);
   const onShaderRetry = useCallback((id: string) => setShaderDiagnostics(value => value[id]?.startsWith("Disabled after") ? { ...value, [id]: "" } : value), []);
   const player = usePresetPlayer(source, `${kind}:${fileName}:${sourceRevision}`, preset, setPreset);
+  const [surpriseNotice, setSurpriseNotice] = useState("");
+  const [surprisePulse, setSurprisePulse] = useState(0);
+  const surpriseTimer = useRef<number | undefined>(undefined);
+  useEffect(() => () => window.clearTimeout(surpriseTimer.current), []);
+  function surpriseMe() {
+    const next = compose(currentPreset.current);
+    next.name = `Surprise · ${next.layers.map(layer => LAYER_NAMES[layer.type]).join(" + ") || "Quiet"}`.slice(0, 100);
+    performer.protect(); setSurprisePulse(value => value + 1); setSurpriseNotice(`New look: ${next.name}`);
+    window.clearTimeout(surpriseTimer.current); surpriseTimer.current = window.setTimeout(() => setSurpriseNotice(""), 3500);
+    void player.load(next);
+  }
   const onShaderDisable = useCallback((ids: string[]) => {
     player.stopTransition();
     setShaderDiagnostics(value => { const next = { ...value }; for (const id of ids) next[id] = "Disabled after sustained slow frames. Enable the layer to retry."; return next; });
@@ -462,6 +476,7 @@ export default function App() {
     },
   };
   const agent = useAgentSession(agentAdapter, { input: sharedAudio, modulator: audioGraph });
+  const reviewProposal = () => { setUiHidden(false); if (agent.audioPending) { setViewMode("advanced"); setTab("Modulation"); } else setTab("Agent"); setOpen(true); };
   const hideUI = () => { setOpen(false); setUiHidden(true); };
   const performance = { mode: qualityMode, setMode: changeMode, tier, gpu, safe, setSafe, wake, fullscreen, toggleFullscreen, hideUI, install, performer, fader, midi, outputs, tap, clearTap, bpm, preset };
   const captureControls = (audio.state.capturing || audio.state.status === "requesting" || audio.state.status === "needs-gesture" || audio.state.status === "running") && <>
@@ -478,14 +493,15 @@ export default function App() {
     <input ref={input} className="file-input" type="file" accept="audio/*" onChange={load} tabIndex={-1} aria-label="Choose an audio file" />
     <header className="masthead" hidden={uiHidden}><div className="mark" aria-hidden="true">✳</div><div><div className="brand">REVERIE</div><div className="eyebrow">A SPACE FOR SOUND</div></div></header>
     <button ref={launcher} className="controls-trigger" hidden={open || uiHidden} onClick={() => setOpen(true)} aria-label="Open controls" aria-expanded={open}>☰ <span>Controls</span></button>
-    <button ref={surprise} className="surprise-trigger" hidden={open || uiHidden} onClick={() => { performer.protect(); void player.load(compose(preset)); }}>✧ <span>Surprise me</span></button>
+    <button ref={surprise} className="surprise-trigger" hidden={open || uiHidden} onClick={surpriseMe}><span key={surprisePulse} className={surprisePulse ? "surprise-icon is-spinning" : "surprise-icon"} aria-hidden="true">✧</span> <span>Surprise me</span></button>
+    {surpriseNotice && !open && <div key={surprisePulse} className="surprise-notice" hidden={uiHidden} role="status">{surpriseNotice}</div>}
     <div className="caption" hidden={uiHidden} aria-hidden="true"><span className="caption-line" /> <div><span className="caption-title">{preset.name.toUpperCase()}</span><span className="caption-sub">{kind === "fake" ? `SYNTHETIC PULSE · ${bpm} BPM` : kind === "file" ? fileName || "SELECT AN AUDIO FILE" : kind === "microphone" ? "MICROPHONE" : kind === "tab" ? "TAB AUDIO" : "STREAM"}</span></div></div>
     {appMessage && <div className="global-error" role="alert" hidden={uiHidden}>{appMessage} <button onClick={() => setAppMessage("")}>Dismiss</button></div>}
-    {(agent.pending || agent.audioPending) && !open && <div className="agent-proposal-notice" role="status">Your agent has a proposal. <Button onClick={() => { setUiHidden(false); setTab("Agent"); setOpen(true); }}>Review proposal</Button></div>}
+    {(agent.pending || agent.audioPending) && !open && <div className="agent-proposal-notice" role="status">Your agent has a proposal. <Button onClick={reviewProposal}>Review proposal</Button></div>}
     <div className="sr-only" role="status" aria-live="polite">Preset: {preset.name}. Source: {kind === "fake" ? `synthetic pulse, ${bpm} beats per minute` : kind === "file" ? fileName || "file, none selected" : kind}. Safe mode {safe ? "on" : "off"}.</div>
     <div className="safety-note" hidden={uiHidden}>{safe ? "SAFE MODE ON · LIMITED BRIGHTNESS" : kind !== "fake" ? "AUDIO FLASH LIMITER ON" : preset.alwaysLimit || preset.feedback.warpField ? "PRESET FLASH LIMITER ON" : preset.layers.some(layer => layer.type === "shader" && layer.enabled) ? "SHADER FLASH LIMITER ON" : preset.modulation.some(link => link.source === "expression") ? "EXPRESSION FLASH LIMITER ON" : "SAFE MODE OFF"}</div>
     {uiHidden && <button className="show-ui" onClick={() => setUiHidden(false)}>Show UI</button>}
-    <ControlPanel open={open} close={() => setOpen(false)} small={small} tab={tab} setTab={setTab} preset={preset} setPreset={setPreset} viewMode={viewMode} setViewMode={setViewMode} soloId={soloId} setSoloId={changeSolo} setPreviewId={changePreview} signalView={signalView} capture={open && (captureControls || ((agent.pending || agent.audioPending) && tab !== "Agent")) ? <>{captureControls}{(agent.pending || agent.audioPending) && tab !== "Agent" && <div role="status">Your agent has a proposal. <Button onClick={() => setTab("Agent")}>Review proposal</Button></div>}</> : null} player={player} performance={performance} shaderDiagnostics={shaderDiagnostics} onShaderRetry={onShaderRetry} expressionErrors={expressionErrors} agent={<AgentSurface agent={agent} />} presetDeviceActions={presetDeviceActions} libraryRevision={libraryRevision} audio={<>
+    <ControlPanel open={open} close={() => setOpen(false)} small={small} tab={tab} setTab={setTab} preset={preset} setPreset={setPreset} viewMode={viewMode} setViewMode={setViewMode} soloId={soloId} setSoloId={changeSolo} setPreviewId={changePreview} signalView={signalView} capture={open && (captureControls || ((agent.pending || agent.audioPending) && tab !== "Agent" && !(agent.audioPending && tab === "Modulation" && viewMode === "advanced"))) ? <>{captureControls}{(agent.pending || agent.audioPending) && tab !== "Agent" && !(agent.audioPending && tab === "Modulation" && viewMode === "advanced") && <div role="status">Your agent has a proposal. <Button onClick={reviewProposal}>Review proposal</Button></div>}</> : null} player={player} surpriseMe={surpriseMe} surpriseNotice={surpriseNotice} surprisePulse={surprisePulse} performance={performance} shaderDiagnostics={shaderDiagnostics} onShaderRetry={onShaderRetry} expressionErrors={expressionErrors} agent={<AgentSurface agent={agent} reviewAudio={reviewProposal} />} graph={<Suspense fallback={<p>Loading sound graph…</p>}><GraphEditor preset={preset} setPreset={setPreset} modulator={audioGraph} proposal={agent.audioPending} accept={agent.acceptAudio} reject={agent.rejectAudio} /></Suspense>} presetDeviceActions={presetDeviceActions} libraryRevision={libraryRevision} audio={<>
       <Select label="Sound source" description="Choose what the visuals listen to." list={[{value:"fake",label:"Synthetic pulse"},{value:"file",label:"File"},{value:"microphone",label:"Microphone"},{value:"tab",label:"Tab / system audio"},{value:"stream",label:"Stream URL"}]} value={kind} onValueChange={v => choose(v as typeof kind)} />
       <Select label="Expected tempo range" description="Helps the beat detector choose a likely speed; changing it stops the current source." list={[{value:"wide",label:"60–180 BPM"},{value:"slow",label:"60–100 BPM"},{value:"fast",label:"120–180 BPM"}]} value={tempoRange} onValueChange={changeTempoRange} />
       {kind === "fake" ? <><Slider label="Tempo (BPM)" description="Sets the speed of the silent practice beat." min={40} max={200} step={1} value={bpm} showValue onValueChange={tempo} /><p className="hint">A quiet rhythm, made for exploring.</p></> : kind === "file" ? <>

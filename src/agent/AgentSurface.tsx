@@ -4,7 +4,7 @@ import { Button, Input } from "@particle-academy/react-fancy";
 import type { useAgentSession } from "./useAgentSession";
 import { connectionDetails } from "./connect";
 
-export function AgentSurface({ agent }: { agent: ReturnType<typeof useAgentSession> }) {
+export function AgentSurface({ agent, reviewAudio }: { agent: ReturnType<typeof useAgentSession>; reviewAudio: () => void }) {
   const [copyStatus, setCopyStatus] = useState("");
   const base = `${location.origin}${location.pathname}`;
   const link = agent.session ? buildShareUrl(agent.session, base) : "";
@@ -27,7 +27,7 @@ export function AgentSurface({ agent }: { agent: ReturnType<typeof useAgentSessi
     {!agent.session && agent.busy && <Button onClick={agent.stop}>Cancel starting</Button>}
     <p role="status" className="hint">{agent.status}</p>
     {agent.pending && <div className="safe-confirm" role="region" aria-label="Agent proposal"><p>Your agent proposes: {agent.pending.label}</p><Button disabled={agent.busy} onClick={() => void agent.accept()}>Accept proposal</Button><Button disabled={agent.busy} onClick={agent.reject}>Reject proposal</Button></div>}
-    {agent.audioPending && <div className="safe-confirm" role="region" aria-label="Audio graph proposal"><p>Your agent proposes an audio modulation graph. Outputs name the scene controls it will change.</p><pre className="audio-graph-preview">{JSON.stringify(agent.audioPending.graph, null, 2)}</pre><Button disabled={agent.busy} onClick={agent.acceptAudio}>Accept audio graph</Button><Button disabled={agent.busy} onClick={agent.rejectAudio}>Reject audio graph</Button></div>}
+    {agent.audioPending && <div className="safe-confirm" role="region" aria-label="Audio graph proposal"><p>Your agent proposes an audio modulation graph.</p><Button onClick={reviewAudio}>Review audio graph</Button></div>}
     {agent.session && <><Button onClick={() => void agent.undo()}>Undo agent action</Button><AgentPanel agent={{ name: "Your agent", color: "#b8a4ff" }} activity={agent.activity} /></>}
   </section>;
 }

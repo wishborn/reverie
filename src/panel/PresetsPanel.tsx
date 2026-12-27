@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type ChangeEvent, type RefObject } from "react";
 import { Accordion, Button, Input, Select, Slider } from "@particle-academy/react-fancy";
 import { parsePreset, type Preset } from "../visual/preset";
-import { compose, STARTERS, vary } from "../presets/starters";
+import { STARTERS, vary } from "../presets/starters";
 import { deleteSaved, listSaved, newSaved, putSaved, type SavedPreset } from "../presets/store";
 import { encodePreset, shareUrl } from "../presets/share";
 import { captureThumbnail } from "../presets/thumbnail";
@@ -9,7 +9,7 @@ import type { PlaylistEntry, PresetPlayer } from "../presets/usePresetPlayer";
 import { importMilk, MAX_MILK_BYTES, type ImportReport } from "../milkdrop/import";
 
 export type PresetDeviceActions = { importPreset: () => void; importMilk: () => void; exportPreset: () => void; sharePreset: () => void };
-export function PresetsPanel({ preset, player, deviceActions, libraryRevision = 0 }: { preset: Preset; player: PresetPlayer; deviceActions?: RefObject<PresetDeviceActions | null>; libraryRevision?: number }) {
+export function PresetsPanel({ preset, player, surpriseMe, surpriseNotice, surprisePulse, deviceActions, libraryRevision = 0 }: { preset: Preset; player: PresetPlayer; surpriseMe: () => void; surpriseNotice: string; surprisePulse: number; deviceActions?: RefObject<PresetDeviceActions | null>; libraryRevision?: number }) {
   const [saved, setSaved] = useState<SavedPreset[]>([]);
   const [name, setName] = useState(""), [tags, setTags] = useState(""), [search, setSearch] = useState("");
   const [keyboardTarget, setKeyboardTarget] = useState("name");
@@ -76,7 +76,8 @@ export function PresetsPanel({ preset, player, deviceActions, libraryRevision = 
     <p className="hint">Save a look on this device, or share it without a server.</p>
     <Input label="Name for save or rename" value={name} onValueChange={setName} maxLength={100} placeholder={preset.name} />
     <Input label="Tags for save or retag (comma separated)" value={tags} onValueChange={value => { setTags(value); setTagsEdited(true); }} maxLength={400} />
-    <div className="preset-actions"><Button onClick={() => run(save)}>Save current look</Button><Button onClick={() => player.load(compose(preset))}>Surprise me</Button><Button onClick={() => player.load(vary(preset, .08))}>Mutate</Button></div>
+    <div className="preset-actions"><Button onClick={() => run(save)}>Save current look</Button><Button className="panel-surprise-button" onClick={surpriseMe}><span key={surprisePulse} className={surprisePulse ? "surprise-icon is-spinning" : "surprise-icon"} aria-hidden="true">✧</span> Surprise me</Button><Button onClick={() => player.load(vary(preset, .08))}>Mutate</Button></div>
+    {surpriseNotice && <p role="status" className="hint">{surpriseNotice}</p>}
     <div className="preset-actions"><Button onClick={() => run(() => exportPreset(preset))}>Export current</Button><Button onClick={() => input.current?.click()}>Import .reverie.json</Button><Button onClick={() => milkInput.current?.click()}>Import .milk</Button><Button onClick={() => run(share)}>Share current</Button></div>
     <input ref={input} className="file-input" type="file" accept=".json,application/json" onChange={importFile} tabIndex={-1} aria-label="Import preset file" />
     <input ref={milkInput} className="file-input" type="file" accept=".milk" tabIndex={-1} aria-label="Import MilkDrop preset" onChange={event => { const file = event.currentTarget.files?.[0]; event.currentTarget.value = ""; if (file) void run(() => importMilkFile(file)); }} />

@@ -7,6 +7,7 @@ import { FIRST_LIGHT, parsePreset } from "../visual/preset";
 import { ModulationEvaluator } from "../visual/modulation";
 import { SharedAudio } from "./SharedAudio";
 import { SceneAudioModulator } from "./SceneAudioModulator";
+import { FakeSource } from "./FakeSource";
 
 function setup(kind: "microphone" | "element" = "microphone") {
   const callbacks = new Map<string, Set<() => void>>(), signals = new Float32Array(SIGNAL_COUNT);
@@ -26,6 +27,17 @@ function setup(kind: "microphone" | "element" = "microphone") {
 const graph = { version: 1, nodes: [{ id: "low", type: "signal", signal: "band.low" }], outputs: [{ name: "colour.hue", from: "low", flashing: true }] };
 
 describe("audio agent bridge", () => {
+  it("loads a saved graph and evaluates it with the synthetic fallback", () => {
+    const x = setup();
+    const preset = parsePreset({ ...x.preset, audioGraph: graph }); x.setPreset(preset); x.modulator.configure(preset);
+    const target = new ModulationEvaluator(); target.configure(preset);
+    x.state.status = "stopped";
+    const source = new FakeSource(); const signals = source.read(0);
+    x.modulator.evaluate(1, target, signals);
+    expect(target.bind("colour.hue").value).toBeGreaterThan(0);
+    expect(x.modulator.graph.outputs[0]).toMatchObject({ name: "colour.hue", flashing: true });
+    source.dispose();
+  });
   it.each(["microphone", "element"] as const)("requires the person's own opt-in for %s and clears history on stop", async kind => {
     const x = setup(kind); x.frame(.8);
     expect((await x.call("audio_read_signals")).structuredContent).toMatchObject({ shared: false });

@@ -1,6 +1,8 @@
 import { parameters, validateModulation, type ModulationEntry } from "./modulation";
 import { validateShaderSource } from "./shader";
 import { compileWarpExpression } from "./expression";
+import { validateSceneGraph } from "./graph";
+import type { ModulationGraph } from "@particle-academy/fancy-audio/modulate";
 export type WarpField = { dx: string; dy: string; zoom: string; rot: string };
 export type WarpAxes = { zoomX: number; zoomY: number; swirlX: number; swirlY: number; rippleX: number; rippleY: number; tileX: number; tileY: number; foldX: number; foldY: number };
 export const DEFAULT_WARP_AXES: WarpAxes = { zoomX: 1, zoomY: 1, swirlX: 0, swirlY: 0, rippleX: 0, rippleY: 0, tileX: 1, tileY: 1, foldX: 0, foldY: 0 };
@@ -27,6 +29,7 @@ export interface Preset {
   camera: { radius: number; orbitSpeed: number };
   colour: { hue: number; saturation: number; lightness: number };
   modulation: ModulationEntry[];
+  audioGraph?: ModulationGraph;
 }
 
 /** Plain JSON: later preset storage can save this without serializing renderer objects. */
@@ -88,7 +91,7 @@ export function parsePreset(input: unknown): Preset {
     p.camera ??= FIRST_LIGHT.camera; p.colour ??= FIRST_LIGHT.colour; p.modulation ??= [];
     p.tags = []; p.palette = { source: "fixed", stops: ["#b8a4ff"] }; p.locks = []; p.version = 2;
   }
-  keys(p, ["version", "name", "tags", "palette", "locks", "layers", "feedback", "post", "camera", "colour", "modulation", "alwaysLimit"], "preset");
+  keys(p, ["version", "name", "tags", "palette", "locks", "layers", "feedback", "post", "camera", "colour", "modulation", "audioGraph", "alwaysLimit"], "preset");
   if (p.alwaysLimit !== undefined) flag(p.alwaysLimit, "alwaysLimit");
   if (p.version !== 2 || typeof p.name !== "string" || !p.name.trim() || p.name.length > 100) throw new Error("invalid preset identity");
   if (!Array.isArray(p.layers) || p.layers.length > 12) throw new Error("invalid layers");
@@ -145,5 +148,10 @@ export function parsePreset(input: unknown): Preset {
   const targets = new Set(parameters(p as unknown as Preset).map(item => item.target));
   if (p.locks.some(t => !targets.has(t)) || new Set(p.locks).size !== p.locks.length) throw new Error("invalid lock target");
   validateModulation(p as unknown as Preset);
+  if (p.audioGraph !== undefined) {
+    const graph = validateSceneGraph(p.audioGraph, p as unknown as Preset);
+    if (!graph.ok) throw new Error(`invalid modulation graph: ${graph.errors.map(error => `${error.path}: ${error.message}`).join("; ")}`);
+    p.audioGraph = graph.graph;
+  }
   return structuredClone(p) as unknown as Preset;
 }

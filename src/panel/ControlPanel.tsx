@@ -10,17 +10,18 @@ import { ParameterControl } from "./ParameterControl";
 import { ShaderEditor } from "./ShaderEditor";
 import { SHADER_LOOKS } from "../visual/shaderSources";
 import { describeParameter, LAYER_ICONS, LAYER_NAMES, macroTargets, moveLayer } from "./layerControls";
+import { removeGraphTargets } from "../visual/graph";
 
 export const TABS = ["Audio", "Layers", "Camera", "Colour", "Effects", "Modulation", "Presets", "Performance", "Agent"];
 const ADD_TYPES = ["geometry", "particles", "spectrum", ...PROCEDURAL_TYPES, "shader"] as const;
 const AXIS_GROUPS = [["scale", "Stretch"], ["shear", "Slant"], ["rotate", "Rotate"], ["twist", "Twist"], ["wave", "Wave"]] as const;
 
-export function ControlPanel({ open, close, small, tab, setTab, preset, setPreset, viewMode, setViewMode, soloId, setSoloId, setPreviewId, signalView, audio, capture, player, performance, shaderDiagnostics, onShaderRetry, expressionErrors, agent, presetDeviceActions, libraryRevision }: {
+export function ControlPanel({ open, close, small, tab, setTab, preset, setPreset, viewMode, setViewMode, soloId, setSoloId, setPreviewId, signalView, audio, capture, player, surpriseMe, surpriseNotice, surprisePulse, performance, shaderDiagnostics, onShaderRetry, expressionErrors, agent, graph, presetDeviceActions, libraryRevision }: {
   open: boolean; close: () => void; small: boolean; tab: string; setTab: (v: string) => void;
   preset: Preset; setPreset: React.Dispatch<React.SetStateAction<Preset>>; viewMode: "simple" | "advanced"; setViewMode: (v: "simple" | "advanced") => void;
   soloId: string; setSoloId: (id: string) => void; setPreviewId: (id: string) => void; signalView: RefObject<Readonly<Signals> | null>;
-  audio: ReactNode; capture: ReactNode; player: PresetPlayer; performance: PerformanceProps;
-  shaderDiagnostics: Record<string, string>; onShaderRetry: (id: string) => void; expressionErrors: Record<string, boolean>; agent: ReactNode;
+  audio: ReactNode; capture: ReactNode; player: PresetPlayer; surpriseMe: () => void; surpriseNotice: string; surprisePulse: number; performance: PerformanceProps;
+  shaderDiagnostics: Record<string, string>; onShaderRetry: (id: string) => void; expressionErrors: Record<string, boolean>; agent: ReactNode; graph: ReactNode;
   presetDeviceActions: RefObject<PresetDeviceActions | null>; libraryRevision: number;
 }) {
   const [newType, setNewType] = useState<Layer["type"]>("fountain");
@@ -115,7 +116,7 @@ export function ControlPanel({ open, close, small, tab, setTab, preset, setPrese
             <Accordion.Content><p className="hint">Layer id: {layer.id}. {simple ? "Adjust the main controls below." : "Adjust every setting and its sound response."}</p>
               {simple ? macros(layer) : <><Select label="Blend" description="Choose how this layer combines with the layers below." list={[{value:"normal",label:"Normal"},{value:"add",label:"Add light"}]} value={layer.blend} onValueChange={blend => setPreset(value => ({ ...value, layers: value.layers.map(l => l.id === layer.id ? { ...l, blend } as Layer : l) }))} />{descriptors.filter(p => p.group === layer.id && p.target.includes(".params.")).map(p => control(p, false))}{axes(layer)}
                 {layer.type === "shader" && <ShaderEditor key={layer.id} layer={layer} diagnostic={shaderDiagnostics[layer.id]} apply={source => setPreset(value => ({ ...value, layers: value.layers.map(l => l.id === layer.id && l.type === "shader" ? { ...l, source } : l) }))} />}</>}
-              <Button onClick={() => setPreset(value => ({ ...value, layers: value.layers.filter(l => l.id !== layer.id), modulation: value.modulation.filter(m => !m.target.startsWith(`layers.${layer.id}.`)), locks: value.locks.filter(target => !target.startsWith(`layers.${layer.id}.`)) }))}>Remove layer</Button>
+              <Button onClick={() => setPreset(value => removeGraphTargets({ ...value, layers: value.layers.filter(l => l.id !== layer.id), modulation: value.modulation.filter(m => !m.target.startsWith(`layers.${layer.id}.`)), locks: value.locks.filter(target => !target.startsWith(`layers.${layer.id}.`)) }, `layers.${layer.id}.`))}>Remove layer</Button>
             </Accordion.Content>
           </Accordion.Item>)}</Accordion>
         </div></Tabs.Panel>
@@ -128,8 +129,8 @@ export function ControlPanel({ open, close, small, tab, setTab, preset, setPrese
           </Accordion.Content></Accordion.Item>
           {preset.post.map(effect => <Accordion.Item key={effect.type} value={effect.type}><Accordion.Trigger>{effect.type === "bloom" ? "Glow" : "Mirrors"} · {effect.enabled ? "on" : "off"}</Accordion.Trigger><Accordion.Content><p className="hint">{effect.type === "bloom" ? "Add a soft glow around bright areas." : "Repeat the picture in mirrored wedges."}</p><Button aria-pressed={effect.enabled} onClick={() => toggleEffect(effect.type)}>{effect.enabled ? "Turn off" : "Turn on"} {effect.type === "bloom" ? "glow" : "mirrors"}</Button>{controls(effect.type)}</Accordion.Content></Accordion.Item>)}
         </Accordion></div></Tabs.Panel>
-        <Tabs.Panel value="Modulation"><div className="panel-section"><p className="hint">Choose a sound and response amount on any control. Advanced settings shape its range and smoothness.</p><Accordion type="multiple">{[...new Set(descriptors.map(p => p.group))].map(group => <Accordion.Item key={group} value={group}><Accordion.Trigger>{preset.layers.find(layer => layer.id === group) ? LAYER_NAMES[preset.layers.find(layer => layer.id === group)!.type] : group}</Accordion.Trigger><Accordion.Content>{controls(group)}</Accordion.Content></Accordion.Item>)}</Accordion></div></Tabs.Panel>
-        <Tabs.Panel value="Presets" keepMounted><PresetsPanel preset={preset} player={player} deviceActions={presetDeviceActions} libraryRevision={libraryRevision} /></Tabs.Panel>
+        <Tabs.Panel value="Modulation"><div className="panel-section">{!simple && graph}<p className="hint">Choose a sound and response amount on any control. Advanced settings shape its range and smoothness.</p><Accordion type="multiple">{[...new Set(descriptors.map(p => p.group))].map(group => <Accordion.Item key={group} value={group}><Accordion.Trigger>{preset.layers.find(layer => layer.id === group) ? LAYER_NAMES[preset.layers.find(layer => layer.id === group)!.type] : group}</Accordion.Trigger><Accordion.Content>{controls(group)}</Accordion.Content></Accordion.Item>)}</Accordion></div></Tabs.Panel>
+        <Tabs.Panel value="Presets" keepMounted><PresetsPanel preset={preset} player={player} surpriseMe={surpriseMe} surpriseNotice={surpriseNotice} surprisePulse={surprisePulse} deviceActions={presetDeviceActions} libraryRevision={libraryRevision} /></Tabs.Panel>
         <Tabs.Panel value="Performance"><PerformancePanel {...performance} /></Tabs.Panel>
         <Tabs.Panel value="Agent"><div className="panel-section" data-agent-target="agent">{agent}</div></Tabs.Panel>
       </Tabs.Panels></Tabs>
