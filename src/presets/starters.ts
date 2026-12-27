@@ -35,7 +35,7 @@ const recipes: readonly [string, ProceduralType, ProceduralType, number, string]
   ["Glyph cascade", "glyphs", "fountain", .32, "glyphs"], ["Glyph tunnel", "glyphs", "tunnel", .06, "architecture"], ["Glyph ribbons", "glyphs", "ribbons", .68, "glyphs"],
 ];
 
-export const STARTERS: Preset[] = [...classics, ...recipes.map(([name, primary, secondary, hue, tag], index) => {
+export const NEW_STARTERS: Preset[] = recipes.map(([name, primary, secondary, hue, tag], index) => {
   const scene = structuredClone(FIRST_LIGHT);
   scene.name = name; scene.tags = ["starter", tag, primary];
   scene.layers = [newProceduralLayer(primary, "lead"), newProceduralLayer(secondary, "accent")];
@@ -55,7 +55,8 @@ export const STARTERS: Preset[] = [...classics, ...recipes.map(([name, primary, 
   const p = parameters(scene).find(item => item.target === "layers.lead.params.react")!;
   scene.modulation = [{ ...defaultLink(p), source: index % 2 ? "mid" : "bass", amount: .15, smooth: .2 }];
   return parsePreset(scene);
-})];
+});
+export const STARTERS: Preset[] = [...classics, ...NEW_STARTERS];
 
 /** Compose new layers while preserving every layer containing a locked parameter. */
 export function compose(preset: Preset, random: () => number = Math.random): Preset {
