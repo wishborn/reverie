@@ -12,13 +12,16 @@ import { ShaderWatchdog } from "./shader";
 import { protectExpressionOutput } from "./expression";
 import { protectPresetOutput } from "./warpField";
 import type { SceneAudioModulator } from "../audio/SceneAudioModulator";
+import { layerVisible } from "../panel/layerControls";
 
-type Props = { source: RefObject<SignalSource>; preset: Preset; weights?: Record<string, number>; governor: QualityGovernor; safe: boolean; onTier: (tier: Tier) => void; performer: Performer; audioGraph: SceneAudioModulator; onShaderDiagnostic: (id: string, message: string) => void; onShaderDisable: (ids: string[]) => void; onExpressionStatus: (target: string, failed: boolean) => void };
-function LayerStack({ source, preset, weights, governor, safe, onTier, performer, audioGraph, onShaderDiagnostic, onShaderDisable, onExpressionStatus }: Props) {
+type Props = { source: RefObject<SignalSource>; signalView: RefObject<Readonly<import("../audio/SignalSource").Signals> | null>; preset: Preset; weights?: Record<string, number>; governor: QualityGovernor; safe: boolean; soloId: string; previewId: string; onTier: (tier: Tier) => void; performer: Performer; audioGraph: SceneAudioModulator; onShaderDiagnostic: (id: string, message: string) => void; onShaderDisable: (ids: string[]) => void; onExpressionStatus: (target: string, failed: boolean) => void };
+function LayerStack({ source, signalView, preset, weights, governor, safe, soloId, previewId, onTier, performer, audioGraph, onShaderDiagnostic, onShaderDisable, onExpressionStatus }: Props) {
   const { scene, camera, renderer, controls, canvas, onFrame } = useStage();
   const current = useRef(preset); current.current = preset;
   const currentWeights = useRef(weights); currentWeights.current = weights;
   const currentSafe = useRef(safe); currentSafe.current = safe;
+  const solo = useRef(soloId); solo.current = soloId;
+  const preview = useRef(previewId); preview.current = previewId;
   useEffect(() => {
     const reduced = window.matchMedia("(prefers-reduced-motion: reduce)");
     // An explicit scene background is cleared in the render target's linear colour space.
@@ -42,14 +45,15 @@ function LayerStack({ source, preset, weights, governor, safe, onTier, performer
     const distance = mod.bind("camera.radius"), orbit = mod.bind("camera.orbitSpeed");
     let previousPreset = current.current;
     let previous: Layer[] | null = null;
-    let layers: { id: string; signature: string; runtime: LayerRuntime }[] = [];
+    let layers: { id: string; signature: string; enabled: boolean; runtime: LayerRuntime }[] = [];
     function reconcile(definitions: Layer[]) {
       const remaining = new Map(layers.map((entry) => [entry.id, entry]));
       const next = definitions.map((definition, index) => {
         const signature = JSON.stringify([definition.type, definition.blend, definition.type === "spectrum" && definition.tintFromFeedback]);
         let entry = remaining.get(definition.id);
         if (entry && entry.signature !== signature) { scene.remove(entry.runtime.object); entry.runtime.dispose(); entry = undefined; }
-        if (!entry) { entry = { id: definition.id, signature, runtime: createLayer(definition, mobile, mod, governor.settings, env) }; scene.add(entry.runtime.object); }
+        if (!entry) { entry = { id: definition.id, signature, enabled: definition.enabled, runtime: createLayer(definition, mobile, mod, governor.settings, env) }; scene.add(entry.runtime.object); }
+        entry.enabled = definition.enabled;
         remaining.delete(definition.id);
         if (!definition.enabled) suppressed.delete(definition.id);
         entry.runtime.object.visible = definition.enabled && !suppressed.has(definition.id);
@@ -69,7 +73,7 @@ function LayerStack({ source, preset, weights, governor, safe, onTier, performer
       const now = performance.now() / 1000, frame = now - lastTime; lastTime = now;
       if (document.hidden) { governor.reset(); watchdog.reset(); return; }
       governor.observe(frame * 1000);
-      const hasShader = current.current.layers.some(layer => layer.type === "shader" && layer.enabled && !suppressed.has(layer.id));
+      const hasShader = current.current.layers.some(layer => layer.type === "shader" && layer.enabled && (!solo.current || solo.current === layer.id || preview.current === layer.id) && !suppressed.has(layer.id));
       protectPresetOutput(current.current, performer);
       protectExpressionOutput(current.current.modulation, performer);
       if (hasShader) {
@@ -77,7 +81,7 @@ function LayerStack({ source, preset, weights, governor, safe, onTier, performer
         const decision = watchdog.observe(frame * 1000, governor.tier, governor.targetFps);
         if (decision === "downshift") { governor.tier = 0; governor.reset(); }
         if (decision === "disable") {
-          const ids = current.current.layers.filter(layer => layer.type === "shader" && layer.enabled && !suppressed.has(layer.id)).map(layer => layer.id);
+          const ids = current.current.layers.filter(layer => layer.type === "shader" && layer.enabled && (!solo.current || solo.current === layer.id || preview.current === layer.id) && !suppressed.has(layer.id)).map(layer => layer.id);
           for (const entry of layers) if (ids.includes(entry.id)) { suppressed.add(entry.id); entry.runtime.object.visible = false; }
           onShaderDisable(ids);
         }
@@ -85,6 +89,7 @@ function LayerStack({ source, preset, weights, governor, safe, onTier, performer
       if (appliedTier !== governor.tier) applyQuality();
       const dt = Math.max(0, Math.min(0.1, frame));
       const signals = source.current.read(now);
+      signalView.current = signals;
       if (previousPreset !== current.current) { previousPreset = current.current; mod.configure(current.current); audioGraph.configure(current.current); }
       if (previous !== current.current.layers) reconcile(current.current.layers);
       mod.evaluate(signals, dt, reduced.matches ? 0 : now);
@@ -96,9 +101,13 @@ function LayerStack({ source, preset, weights, governor, safe, onTier, performer
       }
       controls.autoRotateSpeed = orbit.value;
       camera.position.sub(controls.target).setLength(distance.value).add(controls.target);
-      pipeline.update(current.current, signals, now, dt, reduced.matches, governor.settings, currentSafe.current || audioGraph.active, performer);
+      pipeline.update(current.current, signals, now, dt, reduced.matches, governor.settings, currentSafe.current || audioGraph.active || !!preview.current || !!solo.current, performer);
+      let previewed = "";
+      for (const layer of layers) if (layer.id === preview.current && layer.enabled) previewed = layer.id;
       for (const layer of layers) {
-        const weight = currentWeights.current?.[layer.id] ?? 1;
+        const selected = previewed === layer.id;
+        layer.runtime.object.visible = layerVisible(layer.id, layer.enabled, solo.current, previewed) && !suppressed.has(layer.id);
+        const weight = (currentWeights.current?.[layer.id] ?? 1) * (previewed && !selected ? .16 : 1);
         layer.runtime.setOpacity(weight);
         if (layer.runtime.object.visible && weight > 0) layer.runtime.update(signals, now, dt, reduced.matches, governor.settings);
       }
@@ -110,7 +119,7 @@ function LayerStack({ source, preset, weights, governor, safe, onTier, performer
       controls.autoRotate = false;
       scene.background = previousBackground;
     };
-  }, [scene, camera, renderer, controls, canvas, onFrame, source, governor, onTier, performer, audioGraph, onShaderDiagnostic, onShaderDisable, onExpressionStatus]);
+  }, [scene, camera, renderer, controls, canvas, onFrame, source, signalView, governor, onTier, performer, audioGraph, onShaderDiagnostic, onShaderDisable, onExpressionStatus]);
   return null;
 }
 

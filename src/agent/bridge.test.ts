@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { MicroMcpServer, readUndoHistory, resetAllUndoStacks, onActivity } from "@particle-academy/agent-integrations";
 import { FIRST_LIGHT, parsePreset } from "../visual/preset";
-import { registerReverieBridge, snapshotChange, type Pending, type ReverieAdapter } from "./bridge";
+import { registerReverieBridge, snapshotChange, validateControl, type Pending, type ReverieAdapter } from "./bridge";
 import type { JsonValue } from "@particle-academy/agent-integrations";
 import { registerAudioBridge } from "@particle-academy/agent-integrations/bridges/audio";
 import { SIGNALS, SIGNAL_COUNT } from "@particle-academy/fancy-audio/analysis";
@@ -48,6 +48,16 @@ describe("Reverie agent bridge", () => {
     expect(readUndoHistory("test-agent")).toHaveLength(2);
     await call("agent_undo"); expect(scene().colour.hue).toBe(FIRST_LIGHT.colour.hue); expect(scene().feedback.zoom).toBe(.99);
     await call("agent_undo"); expect(scene().feedback.zoom).toBe(FIRST_LIGHT.feedback.zoom);
+  });
+  it("lets an agent reorder layers and validates view and solo controls", async () => {
+    const { call, scene } = setup();
+    expect((await call("reverie_move_layer", { id: "ring", direction: "up" })).isError).toBeUndefined();
+    expect(scene().layers.map(layer => layer.id)).toEqual(["orb", "ring", "swarm"]);
+    expect((await call("reverie_move_layer", { id: "ring", direction: "sideways" })).isError).toBe(true);
+    await call("agent_undo"); expect(scene().layers.map(layer => layer.id)).toEqual(["orb", "swarm", "ring"]);
+    expect(() => validateControl("viewMode", "simple")).not.toThrow(); expect(() => validateControl("viewMode", "advanced")).not.toThrow();
+    expect(() => validateControl("soloLayer", "orb")).not.toThrow(); expect(() => validateControl("soloLayer", "")).not.toThrow();
+    expect(() => validateControl("viewMode", "hidden")).toThrow(); expect(() => validateControl("soloLayer", true)).toThrow();
   });
   it("coalesces repeated pad messages into one reversible gesture", async () => {
     const { call, holding } = setup();
