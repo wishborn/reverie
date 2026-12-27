@@ -14,7 +14,7 @@ export function useGamepad(open: boolean, setOpen: (open: boolean) => void, swit
           const active = document.activeElement;
           if (i === 1 && open) {
             const item = active instanceof HTMLElement ? active.closest<HTMLElement>("[data-react-fancy-accordion-item][data-state=open]") : null;
-            const trigger = item?.querySelector<HTMLButtonElement>(":scope > [data-react-fancy-accordion-trigger]");
+            const trigger = item?.querySelector<HTMLButtonElement>(":scope > [data-react-fancy-accordion-trigger], :scope > .layer-row > [data-react-fancy-accordion-trigger]");
             if (trigger) { trigger.click(); trigger.focus(); } else setOpen(false);
           }
           else if (i === 0) {
@@ -36,7 +36,8 @@ export function useGamepad(open: boolean, setOpen: (open: boolean) => void, swit
             const items = Array.from(document.querySelectorAll<HTMLElement>(selector)).filter(el => {
               if (!el.getClientRects().length || el.closest("[hidden]")) return false;
               // A closed accordion's own trigger stays reachable; its contents do not.
-              const ancestor = el.matches("[data-react-fancy-accordion-trigger]") ? el.parentElement?.parentElement : el.parentElement;
+              const inHeader = el.matches("[data-react-fancy-accordion-trigger]") || !!el.closest(".layer-row");
+              const ancestor = inHeader ? el.closest("[data-react-fancy-accordion-item]")?.parentElement : el.parentElement;
               return !ancestor?.closest("[data-react-fancy-accordion-item][data-state=closed]");
             });
             if (items.length) {

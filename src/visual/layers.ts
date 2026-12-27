@@ -111,15 +111,16 @@ const particleVertex = `
   }
 `;
 const particleFragment = `
-  varying float vFade; uniform float uOpacity;
+  varying float vFade; uniform float uOpacity; uniform vec3 uColor;
   void main() {
     float d = length(gl_PointCoord-vec2(0.5));
     float alpha = (1.0 - smoothstep(0.08,0.5,d)) * vFade * uOpacity;
-    gl_FragColor = vec4(0.62,0.51,0.95,alpha);
+    gl_FragColor = vec4(uColor,alpha);
   }
 `;
 function particleLayer(layer: Extract<Layer, { type: "particles" }>, mobile: boolean, mod: ModulationEvaluator): LayerRuntime {
   const amount = mod.bind(`layers.${layer.id}.params.count`), size = mod.bind(`layers.${layer.id}.params.size`), speed = mod.bind(`layers.${layer.id}.params.speed`);
+  const hue = mod.bind("colour.hue"), saturation = mod.bind("colour.saturation"), lightness = mod.bind("colour.lightness");
   const count = mobile ? 1000 : 3000;
   const points = new Float32Array(count * 3), seeds = new Float32Array(count);
   let random = 0x59a713;
@@ -131,7 +132,7 @@ function particleLayer(layer: Extract<Layer, { type: "particles" }>, mobile: boo
   }
   const geometry = new THREE.BufferGeometry();
   geometry.setAttribute("position", new THREE.BufferAttribute(points, 3)); geometry.setAttribute("seed", new THREE.BufferAttribute(seeds, 1));
-  const uniforms = { uTime: { value: 0 }, uBurst: { value: -100 }, uSpeed: { value: layer.params.speed }, uSize: { value: layer.params.size }, uReduced: { value: 0 }, uOpacity: { value: 1 } };
+  const uniforms = { uTime: { value: 0 }, uBurst: { value: -100 }, uSpeed: { value: layer.params.speed }, uSize: { value: layer.params.size }, uReduced: { value: 0 }, uOpacity: { value: 1 }, uColor: { value: new THREE.Color() } };
   const material = new THREE.ShaderMaterial({ uniforms, vertexShader: particleVertex, fragmentShader: particleFragment, transparent: true, depthWrite: false, blending: blending(layer.blend) });
   const object = new THREE.Points(geometry, material);
   let wasOnset = false;
@@ -143,6 +144,7 @@ function particleLayer(layer: Extract<Layer, { type: "particles" }>, mobile: boo
       wasOnset = onset;
       geometry.setDrawRange(0, Math.min(count, amount.value, tier.particles));
       uniforms.uSize.value = size.value; uniforms.uSpeed.value = speed.value;
+      uniforms.uColor.value.setHSL(hue.value, saturation.value, Math.min(.8, lightness.value + .18));
       uniforms.uTime.value = time; uniforms.uReduced.value = reduced ? 1 : 0;
     },
     setOpacity(value) { uniforms.uOpacity.value = value; },
@@ -153,6 +155,7 @@ function particleLayer(layer: Extract<Layer, { type: "particles" }>, mobile: boo
 function spectrumLayer(layer: Extract<Layer, { type: "spectrum" }>, mod: ModulationEvaluator): LayerRuntime {
   const barCount = mod.bind(`layers.${layer.id}.params.bars`), ringRadius = mod.bind(`layers.${layer.id}.params.radius`), opacity = mod.bind(`layers.${layer.id}.params.opacity`);
   const red = mod.bind("feedback.tint.red"), green = mod.bind("feedback.tint.green"), blue = mod.bind("feedback.tint.blue");
+  const hue = mod.bind("colour.hue"), saturation = mod.bind("colour.saturation"), lightness = mod.bind("colour.lightness");
   const geometry = new THREE.BoxGeometry(0.025, 1, 0.025);
   const material = new THREE.MeshBasicMaterial({ color: 0xb59cff, transparent: true, opacity: layer.params.opacity, depthWrite: false, blending: blending(layer.blend) });
   const object = new THREE.InstancedMesh(geometry, material, 128);
@@ -163,6 +166,7 @@ function spectrumLayer(layer: Extract<Layer, { type: "spectrum" }>, mod: Modulat
     object,
     update(s, time, _dt, reduced) {
       if (layer.tintFromFeedback) material.color.setRGB(red.value, green.value, blue.value, THREE.SRGBColorSpace);
+      else material.color.setHSL(hue.value, saturation.value, Math.min(.8, lightness.value + .18));
       material.opacity = opacity.value * weight;
       const bars = barCount.value, radius = ringRadius.value; object.count = bars;
       for (let i = 0; i < bars; i++) {

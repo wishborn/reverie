@@ -3,6 +3,7 @@ import { defaultLink, parameters, setParameter, type ModulationEntry } from "../
 import { parsePreset, type Layer, type Preset } from "../visual/preset";
 import { validateShaderSource } from "../visual/shader";
 import { compose, vary } from "../presets/starters";
+import { moveLayer } from "../panel/layerControls";
 
 export type Change = { undo: () => void | Promise<void>; redo: () => void | Promise<void>; before?: unknown; snapshot?: unknown; coalesce?: (next: Change) => boolean };
 export type Pending = { label: string; accept: () => Promise<void> };
@@ -123,6 +124,8 @@ export function validateControl(control: string, value: JsonValue): void {
     case "midiLearn": case "midiRemove": if (typeof value !== "string" || value.length > 200) throw new Error("Invalid MIDI target"); break;
     case "quality": if (value !== "battery" && value !== "balanced" && value !== "max") throw new Error("Invalid quality"); break;
     case "panelTab": if (typeof value !== "string" || !["Audio", "Layers", "Camera", "Colour", "Effects", "Modulation", "Presets", "Performance", "Agent"].includes(value)) throw new Error("Invalid panel tab"); break;
+    case "viewMode": if (value !== "simple" && value !== "advanced") throw new Error("Invalid view mode"); break;
+    case "soloLayer": if (typeof value !== "string" || value.length > 64) throw new Error("Invalid solo layer"); break;
     default: throw new Error("Unknown or protected control");
   }
 }
@@ -227,6 +230,10 @@ export function registerReverieBridge(host: ToolHost, { adapter, agent }: { adap
     const id = text(args.id, "id", 64);
     return mutate("reverie_remove_layer", "layers", undefined, scene => { if (!scene.layers.some(l => l.id === id)) throw new Error("Unknown layer"); scene.layers = scene.layers.filter(l => l.id !== id); scene.modulation = scene.modulation.filter(m => !m.target.startsWith(`layers.${id}.`)); scene.locks = scene.locks.filter(k => !k.startsWith(`layers.${id}.`)); return scene; });
   });
+  register("reverie_move_layer", "Move a layer earlier or later in the scene order.", { id: stringSchema, direction: { type: "string", enum: ["up", "down"] } }, ["id", "direction"], args => {
+    const id = text(args.id, "id", 64); if (args.direction !== "up" && args.direction !== "down") throw new Error("Invalid direction");
+    return mutate("reverie_move_layer", id, undefined, scene => { if (!scene.layers.some(layer => layer.id === id)) throw new Error("Unknown layer"); return moveLayer(scene, id, args.direction === "up" ? -1 : 1); });
+  });
   register("reverie_set_layer", "Enable, disable or change the blend of a layer.", { id: stringSchema, enabled: { type: "boolean" }, blend: { type: "string", enum: ["normal", "add"] } }, ["id"], args => {
     const id = text(args.id, "id", 64); if (args.enabled === undefined && args.blend === undefined) throw new Error("Provide enabled or blend");
     return mutate("reverie_set_layer", id, undefined, scene => { const l = scene.layers.find(item => item.id === id); if (!l) throw new Error("Unknown layer"); if (args.enabled !== undefined) l.enabled = bool(args.enabled, "enabled"); if (args.blend !== undefined) { if (args.blend !== "normal" && args.blend !== "add") throw new Error("Invalid blend"); l.blend = args.blend; } return scene; });
@@ -277,7 +284,7 @@ export function registerReverieBridge(host: ToolHost, { adapter, agent }: { adap
     const choice = (await adapter.listPresets()).find(item => item.id === id); if (!choice) throw new Error("Unknown preset"); validateScene(choice.preset);
     adapter.stage({ label: `Set crossfader ${side} to ${choice.preset.name}`, accept: async () => { const change = adapter.setFaderPreset(side, choice); undo.finish(); undo.record("reverie_stage_fader_preset", `fader-${side}`, undefined, change); undo.finish(); } }); return ok({ staged: true });
   });
-  register("reverie_set_control", "Set a non-scene control: bpm, tempoRange, source, streamUrl, playback, quality, crossfader, playlist beats/bars/random/playing, panelOpen, panelTab, uiHidden, midiLearn or midiRemove. Starting a playlist or playback is staged. Browser file selection remains with the person.", { control: stringSchema, value: {}, gesture: gestureSchema }, ["control", "value"], args => {
+  register("reverie_set_control", "Set a non-scene control: bpm, tempoRange, source, streamUrl, playback, quality, crossfader, playlist beats/bars/random/playing, panelOpen, panelTab, viewMode, soloLayer, uiHidden, midiLearn or midiRemove. Set soloLayer to a layer id or an empty string to end solo. Starting a playlist or playback is staged. Browser file selection remains with the person.", { control: stringSchema, value: {}, gesture: gestureSchema }, ["control", "value"], args => {
     const control = text(args.control, "control", 40); if (args.value === undefined) throw new Error("Missing value");
     validateControl(control, args.value);
     if ((control === "playlistPlaying" || control === "playback") && args.value === true) { adapter.stage({ label: control === "playback" ? "Start the selected audio file" : "Start playlist", accept: async () => { const change = adapter.changeControl(control, true); undo.finish(); undo.record("reverie_set_control", control, undefined, change); undo.finish(); } }); return ok({ staged: true }); }

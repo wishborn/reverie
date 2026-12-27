@@ -76,6 +76,20 @@ describe("layer registry and saved preset validation", () => {
       runtime.dispose();
     }
   });
+  it("applies the scene colour control to particles and the spectrum ring", () => {
+    const scene = parsePreset(FIRST_LIGHT), mod = new ModulationEvaluator();
+    mod.configure(scene);
+    const particles = createLayer(scene.layers[1], false, mod), ring = createLayer(scene.layers[2], false, mod);
+    const signal = new FakeSource().read(0);
+    mod.evaluate(signal, .016); particles.update(signal, 0, .016, false); ring.update(signal, 0, .016, false);
+    const particleColor = particles.object.children[0].material.uniforms.uColor.value.clone();
+    const ringColor = ring.object.children[0].material.color.clone();
+    mod.configure(setParameter(scene, "colour.hue", (scene.colour.hue + .5) % 1));
+    mod.evaluate(signal, .016); particles.update(signal, 0, .016, false); ring.update(signal, 0, .016, false);
+    expect(particles.object.children[0].material.uniforms.uColor.value.equals(particleColor)).toBe(false);
+    expect(ring.object.children[0].material.color.equals(ringColor)).toBe(false);
+    particles.dispose(); ring.dispose();
+  });
   it("validates axis transforms and keeps old presets compatible", () => {
     const scene = structuredClone(FIRST_LIGHT); scene.layers[0].transform = { ...DEFAULT_TRANSFORM, scaleX: 2, rotateZ: .5, twistY: .3 };
     expect(parsePreset(scene).layers[0].transform?.scaleX).toBe(2);
