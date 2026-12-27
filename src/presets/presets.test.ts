@@ -8,6 +8,19 @@ import { PROCEDURAL_TYPES, newProceduralLayer } from "../visual/preset";
 import { SHADER_LOOKS } from "../visual/shaderSources";
 
 describe("preset migration and sharing", () => {
+  it("validates and round-trips a sound graph through JSON and share links", async () => {
+    const preset = parsePreset({ ...FIRST_LIGHT, audioGraph: { version: 1, nodes: [{ id: "low", type: "signal", signal: "band.low" }], outputs: [{ name: "colour.hue", from: "low", flashing: true }] } });
+    expect(parsePreset(JSON.parse(JSON.stringify(preset)))).toEqual(preset);
+    expect(await decodePreset(await encodePreset(preset))).toEqual(preset);
+    expect(() => parsePreset({ ...preset, audioGraph: { ...preset.audioGraph!, outputs: [{ name: "colour.hue", from: "low", flashing: false }] } })).toThrow(/flashing/);
+    expect(() => parsePreset({ ...preset, audioGraph: { ...preset.audioGraph!, outputs: [{ name: "missing", from: "low", flashing: true }] } })).toThrow(/Unknown scene parameter/);
+  });
+  it("removes graph outputs for layers replaced by Surprise", () => {
+    const preset = parsePreset({ ...FIRST_LIGHT, audioGraph: { version: 1, nodes: [{ id: "low", type: "signal", signal: "band.low" }], outputs: [{ name: "layers.orb.params.bass", from: "low", flashing: true }] } });
+    const next = compose(preset, () => .2);
+    expect(next.audioGraph?.outputs).toEqual([]);
+    expect(() => parsePreset(next)).not.toThrow();
+  });
   it("migrates both older v1 shapes and rejects future versions", () => {
     const { tags: _tags, palette: _palette, locks: _locks, ...v1 } = FIRST_LIGHT;
     const older = { ...v1, version: 1 };

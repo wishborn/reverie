@@ -93,7 +93,8 @@ function LayerStack({ source, signalView, preset, weights, governor, safe, soloI
       if (previousPreset !== current.current) { previousPreset = current.current; mod.configure(current.current); audioGraph.configure(current.current); }
       if (previous !== current.current.layers) reconcile(current.current.layers);
       mod.evaluate(signals, dt, reduced.matches ? 0 : now);
-      audioGraph.evaluate(reduced.matches ? 0 : now, mod);
+      audioGraph.evaluate(reduced.matches ? 0 : now, mod, signals);
+      if (audioGraph.active) performer.protect();
       if (performer.cut !== lastCut) {
         lastCut = performer.cut;
         camera.position.sub(controls.target).applyAxisAngle(cutAxis, Math.PI / 2).add(controls.target);

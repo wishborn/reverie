@@ -81,6 +81,7 @@ export function compose(preset: Preset, random: () => number = Math.random): Pre
     }
     next.layers = layers;
     next.modulation = next.modulation.filter(link => !link.target.startsWith("layers.") || protectedIds.has(link.target.split(".")[1]));
+    if (next.audioGraph) next.audioGraph.outputs = next.audioGraph.outputs.filter(output => !output.name.startsWith("layers.") || protectedIds.has(output.name.split(".")[1]));
   }
   for (const [target, value] of [["colour.hue", index(100) / 100], ["colour.saturation", .6 + index(5) * .08], ["camera.radius", 4 + index(5) * .7], ["camera.orbitSpeed", index(6) * .12]] as const) {
     if (!next.locks.includes(target)) next = setParameter(next, target, value);

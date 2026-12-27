@@ -2,6 +2,7 @@
 @import "@particle-academy/react-fancy/styles.css";
 @import "@particle-academy/fancy-code/styles.css";
 @import "@particle-academy/agent-integrations/styles.css";
+@import "@particle-academy/fancy-flow/styles.css";
 @source "../node_modules/@particle-academy/react-fancy/dist";
 @source "../node_modules/@particle-academy/fancy-code/dist";
 @source "../node_modules/@particle-academy/agent-integrations/dist";
@@ -25,6 +26,13 @@ button { cursor: pointer; }
 .controls-trigger:hover, .file-button:hover, .play-button:hover { border-color: #b6a4f1; background: #30264d; }
 .surprise-trigger { position: absolute; right: 2.8rem; bottom: 5.4rem; border: 1px solid #6b5d8e; background: rgba(25, 22, 47, .88); color: #f4efff; border-radius: 999px; padding: .75rem 1.1rem; font-size: .78rem; letter-spacing: .04em; }
 .surprise-trigger:hover { border-color: #b6a4f1; background: #30264d; }
+.surprise-trigger:active, .panel-surprise-button:active { transform: scale(.96); }
+.surprise-icon { display: inline-block; }
+.surprise-icon.is-spinning { animation: surprise-spin .55s ease-out; }
+.surprise-notice { position: absolute; right: 2.8rem; bottom: 9rem; max-width: min(24rem, 75vw); padding: .65rem .9rem; border: 1px solid #6b5d8e; border-radius: .65rem; background: rgba(25, 22, 47, .94); color: #f4efff; font-size: .78rem; animation: surprise-fade .3s ease-out; }
+@keyframes surprise-spin { from { transform: rotate(-120deg) scale(.8); } to { transform: rotate(0) scale(1); } }
+@keyframes surprise-fade { from { opacity: .75; } to { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .surprise-icon.is-spinning { animation: surprise-fade .3s ease-out; } .surprise-trigger:active, .panel-surprise-button:active { transform: none; } }
 .caption { position: absolute; bottom: 3rem; left: 2.8rem; display: flex; gap: 1rem; align-items: center; pointer-events: none; }
 .caption-line { width: 2rem; height: 1px; background: #a892e8; }
 .caption-title, .caption-sub { display: block; letter-spacing: .2em; }
@@ -58,7 +66,7 @@ input[type=range] { width: 100%; margin-top: 1.6rem; accent-color: #c3acf9; curs
 .drawer-bottom { margin-top: 4rem; color: #b7a5ea; font-size: .63rem; font-weight: 700; letter-spacing: .13em; }.drawer-bottom p { color: #938ba3; font-size: .72rem; font-weight: 400; letter-spacing: 0; margin-top: .8rem; }
 .status-dot { display: inline-block; width: .42rem; height: .42rem; border-radius: 50%; background: #bca8f4; margin-right: .4rem; }
 @media (max-width: 640px) { .masthead { top: 1.4rem; left: 1.3rem; }.controls-trigger { top: 1.4rem; right: 1.3rem; }.caption { left: 1.3rem; bottom: 2rem; }.safety-note { display: none; }.drawer-body { padding: 1.5rem !important; }.control-group { margin-top: 2rem; }.drawer-bottom { margin-top: 2rem; } }
-@media (max-width: 640px) { .surprise-trigger { right: 1.3rem; bottom: 5.6rem; } }
+@media (max-width: 640px) { .surprise-trigger { right: 1.3rem; bottom: 5.6rem; } .surprise-notice { right: 1.3rem; bottom: 9.1rem; } }
 
 /* Translucent, but dark enough to remain readable over bright visuals. */
 .control-drawer { background: rgba(15, 13, 28, .93) !important;  }
@@ -81,6 +89,13 @@ input[type=range] { width: 100%; margin-top: 1.6rem; accent-color: #c3acf9; curs
 .global-error { position: absolute; bottom: 6rem; left: 2rem; color: #ffd4df; background: #381723; padding: .7rem; border-radius: .5rem; }
 .agent-config { display: grid; gap: .4rem; }
 .agent-config textarea { width: 100%; resize: vertical; padding: .7rem; border: 1px solid #665a82; border-radius: .5rem; background: #1c192c; color: #f3efff; font: inherit; overflow-wrap: anywhere; }
+.graph-editor { display: grid; gap: .8rem; min-width: 0; }
+.graph-toolbar, .graph-node-list { display: flex; flex-wrap: wrap; gap: .4rem; align-items: end; }
+.graph-canvas { min-width: 0; border: 1px solid #504364; border-radius: .6rem; overflow: hidden; }
+.graph-fields { display: grid; gap: .65rem; padding: .8rem; border: 1px solid #504364; border-radius: .6rem; }
+.graph-fields label, .graph-toolbar label { display: grid; gap: .3rem; }
+.graph-fields select, .graph-fields input, .graph-toolbar select { width: 100%; min-width: 0; padding: .5rem; border: 1px solid #665a82; border-radius: .4rem; background: #1c192c; color: #f3efff; }
+.graph-errors { color: #ffd0d8; overflow-wrap: anywhere; }
 .experience [hidden] { display: none !important; }
 .show-ui { position: absolute; right: 1rem; bottom: 1rem; border: 1px solid #63577c; border-radius: 999px; padding: .55rem .85rem; background: rgba(16, 13, 29, .78); color: #eee8ff; font-size: .72rem; }
 .performance-actions { display: flex; flex-wrap: wrap; gap: .5rem; }
