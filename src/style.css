@@ -23,6 +23,8 @@ button { cursor: pointer; }
 .eyebrow, .section-kicker { margin-top: .35rem; font-size: .55rem; letter-spacing: .22em; color: #8c86a8; font-weight: 650; }
 .controls-trigger { position: absolute; top: 2.5rem; right: 2.8rem; display: flex; gap: .7rem; align-items: center; border: 1px solid #4f496e; background: rgba(25, 22, 47, .82); color: #eae5ff; border-radius: 999px; padding: .75rem 1.1rem; font-size: .78rem; letter-spacing: .04em; }
 .controls-trigger:hover, .file-button:hover, .play-button:hover { border-color: #b6a4f1; background: #30264d; }
+.surprise-trigger { position: absolute; right: 2.8rem; bottom: 5.4rem; border: 1px solid #6b5d8e; background: rgba(25, 22, 47, .88); color: #f4efff; border-radius: 999px; padding: .75rem 1.1rem; font-size: .78rem; letter-spacing: .04em; }
+.surprise-trigger:hover { border-color: #b6a4f1; background: #30264d; }
 .caption { position: absolute; bottom: 3rem; left: 2.8rem; display: flex; gap: 1rem; align-items: center; pointer-events: none; }
 .caption-line { width: 2rem; height: 1px; background: #a892e8; }
 .caption-title, .caption-sub { display: block; letter-spacing: .2em; }
@@ -56,6 +58,7 @@ input[type=range] { width: 100%; margin-top: 1.6rem; accent-color: #c3acf9; curs
 .drawer-bottom { margin-top: 4rem; color: #b7a5ea; font-size: .63rem; font-weight: 700; letter-spacing: .13em; }.drawer-bottom p { color: #938ba3; font-size: .72rem; font-weight: 400; letter-spacing: 0; margin-top: .8rem; }
 .status-dot { display: inline-block; width: .42rem; height: .42rem; border-radius: 50%; background: #bca8f4; margin-right: .4rem; }
 @media (max-width: 640px) { .masthead { top: 1.4rem; left: 1.3rem; }.controls-trigger { top: 1.4rem; right: 1.3rem; }.caption { left: 1.3rem; bottom: 2rem; }.safety-note { display: none; }.drawer-body { padding: 1.5rem !important; }.control-group { margin-top: 2rem; }.drawer-bottom { margin-top: 2rem; } }
+@media (max-width: 640px) { .surprise-trigger { right: 1.3rem; bottom: 5.6rem; } }
 
 /* Translucent, but dark enough to remain readable over bright visuals. */
 .control-drawer { background: rgba(15, 13, 28, .93) !important;  }

@@ -1,7 +1,7 @@
 import { useEffect, useRef, type RefObject } from "react";
 const BUTTONS = [0, 1, 4, 5, 12, 13, 14, 15];
 const selector = "[data-react-fancy-drawer] button:not(:disabled), [data-react-fancy-drawer] input:not(:disabled):not([type=file]), [data-react-fancy-drawer] select:not(:disabled), [data-react-fancy-drawer] textarea:not(:disabled)";
-export function useGamepad(open: boolean, setOpen: (open: boolean) => void, switchTab: (direction: number) => void, launcher: RefObject<HTMLButtonElement | null>, toggleAudioSharing: () => void) {
+export function useGamepad(open: boolean, setOpen: (open: boolean) => void, switchTab: (direction: number) => void, launcher: RefObject<HTMLButtonElement | null>, surprise: RefObject<HTMLButtonElement | null>, toggleAudioSharing: () => void) {
   const was = useRef(BUTTONS.map(() => false));
   useEffect(() => {
     let raf = 0;
@@ -18,12 +18,15 @@ export function useGamepad(open: boolean, setOpen: (open: boolean) => void, swit
             if (trigger) { trigger.click(); trigger.focus(); } else setOpen(false);
           }
           else if (i === 0) {
-            if (!open) setOpen(true);
+            if (!open && active === surprise.current && surprise.current?.getClientRects().length) surprise.current.click();
+            else if (!open) setOpen(true);
             else if (active instanceof HTMLButtonElement && active.matches('[data-audio-sharing-switch]') && active.closest('[data-react-fancy-drawer]')) toggleAudioSharing();
             else if (active instanceof HTMLSelectElement) {
               active.selectedIndex = (active.selectedIndex + 1) % active.options.length;
               active.dispatchEvent(new Event("change", { bubbles: true }));
             } else if (active instanceof HTMLButtonElement || (active instanceof HTMLInputElement && active.type === "color")) active.click();
+          } else if (!open && i >= 4 && surprise.current?.getClientRects().length && launcher.current?.getClientRects().length) {
+            (active === surprise.current ? launcher.current : surprise.current).focus();
           } else if (open && (i === 2 || i === 3)) switchTab(i === 2 ? -1 : 1);
           else if (open && (i === 6 || i === 7) && active instanceof HTMLInputElement && active.type === "range") {
             const next = Math.max(Number(active.min), Math.min(Number(active.max), Number(active.value) + (i === 6 ? -1 : 1) * Number(active.step || 1)));
@@ -52,7 +55,7 @@ export function useGamepad(open: boolean, setOpen: (open: boolean) => void, swit
     };
     raf = requestAnimationFrame(poll);
     return () => cancelAnimationFrame(raf);
-  }, [open, setOpen, switchTab, toggleAudioSharing]);
+  }, [open, setOpen, switchTab, launcher, surprise, toggleAudioSharing]);
   useEffect(() => {
     if (!open) { launcher.current?.focus({ preventScroll: true }); return; }
     const id = window.setTimeout(() => document.querySelector<HTMLElement>("[data-react-fancy-drawer] [role=tab][aria-selected=true]")?.focus(), 80);

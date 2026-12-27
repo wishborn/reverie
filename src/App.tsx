@@ -23,9 +23,10 @@ import { useGamepad } from "./useGamepad";
 import { Orb } from "./visual/Orb";
 import { decodePreset } from "./presets/share";
 import { usePresetPlayer } from "./presets/usePresetPlayer";
-import { FIRST_LIGHT, parsePreset } from "./visual/preset";
+import { parsePreset } from "./visual/preset";
 import { compileShader } from "./visual/shader";
-import { STARTERS } from "./presets/starters";
+import { compose, STARTERS } from "./presets/starters";
+import { initialScene, saveLastScene } from "./presets/lastScene";
 import { blendPresets } from "./presets/blend";
 import { captureThumbnail } from "./presets/thumbnail";
 import { deleteSaved, listSaved, newSaved, putSaved, type SavedPreset } from "./presets/store";
@@ -60,6 +61,7 @@ export default function App() {
   const selectedFile = useRef<File | null>(null);
   const fileElement = useRef<HTMLAudioElement | null>(null);
   const launcher = useRef<HTMLButtonElement>(null);
+  const surprise = useRef<HTMLButtonElement>(null);
   const serial = useRef(0);
   const [open, setOpen] = useState(false);
   const [uiHidden, setUiHidden] = useState(false);
@@ -109,7 +111,21 @@ export default function App() {
   const [sourceRevision, setSourceRevision] = useState(0);
   const [playing, setPlaying] = useState(false);
   const [message, setMessage] = useState("");
-  const [preset, setPreset] = useState(() => parsePreset(FIRST_LIGHT));
+  const [preset, setPreset] = useState(() => initialScene());
+  const initialPreset = useRef(JSON.stringify(preset));
+  const hasSceneChange = useRef(false);
+  const lastScene = useRef(preset); lastScene.current = preset;
+  useEffect(() => {
+    if (!hasSceneChange.current && JSON.stringify(preset) === initialPreset.current) return;
+    hasSceneChange.current = true;
+    const timer = window.setTimeout(() => saveLastScene(preset), 750);
+    return () => window.clearTimeout(timer);
+  }, [preset]);
+  useEffect(() => {
+    const flush = () => { if (hasSceneChange.current || JSON.stringify(lastScene.current) !== initialPreset.current) saveLastScene(lastScene.current); };
+    window.addEventListener("pagehide", flush);
+    return () => window.removeEventListener("pagehide", flush);
+  }, []);
   useEffect(() => { if (soloId && !preset.layers.some(layer => layer.id === soloId)) setSoloId(""); if (previewId && !preset.layers.some(layer => layer.id === previewId)) setPreviewId(""); }, [preset.layers, soloId, previewId]);
   useEffect(() => { if (!open) setPreviewId(""); }, [open]);
   const currentPreset = useRef(preset); currentPreset.current = preset;
@@ -208,7 +224,7 @@ export default function App() {
     requestAnimationFrame(() => document.querySelector<HTMLElement>("[data-react-fancy-drawer] [role=tab][aria-selected=true]")?.focus());
   }, []);
   const toggleSharingFromGamepad = useCallback(() => { sharedAudio.setSharing(!sharedAudio.enabled, true); }, [sharedAudio]);
-  useGamepad(open, changeOpen, switchTab, launcher, toggleSharingFromGamepad);
+  useGamepad(open, changeOpen, switchTab, launcher, surprise, toggleSharingFromGamepad);
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if (event.ctrlKey || event.altKey || event.metaKey || event.repeat || event.target instanceof HTMLInputElement || event.target instanceof HTMLSelectElement || event.target instanceof HTMLTextAreaElement || (event.target instanceof HTMLElement && event.target.isContentEditable)) return;
@@ -461,6 +477,7 @@ export default function App() {
     <input ref={input} className="file-input" type="file" accept="audio/*" onChange={load} tabIndex={-1} aria-label="Choose an audio file" />
     <header className="masthead" hidden={uiHidden}><div className="mark" aria-hidden="true">✳</div><div><div className="brand">REVERIE</div><div className="eyebrow">A SPACE FOR SOUND</div></div></header>
     <button ref={launcher} className="controls-trigger" hidden={open || uiHidden} onClick={() => setOpen(true)} aria-label="Open controls" aria-expanded={open}>☰ <span>Controls</span></button>
+    <button ref={surprise} className="surprise-trigger" hidden={open || uiHidden} onClick={() => { performer.protect(); void player.load(compose(preset)); }}>✧ <span>Surprise me</span></button>
     <div className="caption" hidden={uiHidden} aria-hidden="true"><span className="caption-line" /> <div><span className="caption-title">{preset.name.toUpperCase()}</span><span className="caption-sub">{kind === "fake" ? `SYNTHETIC PULSE · ${bpm} BPM` : kind === "file" ? fileName || "SELECT AN AUDIO FILE" : kind === "microphone" ? "MICROPHONE" : kind === "tab" ? "TAB AUDIO" : "STREAM"}</span></div></div>
     {appMessage && <div className="global-error" role="alert" hidden={uiHidden}>{appMessage} <button onClick={() => setAppMessage("")}>Dismiss</button></div>}
     {(agent.pending || agent.audioPending) && !open && <div className="agent-proposal-notice" role="status">Your agent has a proposal. <Button onClick={() => { setUiHidden(false); setTab("Agent"); setOpen(true); }}>Review proposal</Button></div>}
