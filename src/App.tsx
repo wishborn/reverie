@@ -4,6 +4,7 @@ import { ControlPanel, TABS } from "./panel/ControlPanel";
 import { FakeSource } from "./audio/FakeSource";
 import { FileSource } from "./audio/FileSource";
 import { FancySource } from "./audio/FancySource";
+import { tabAudioError, tabAudioHint } from "./audio/tabAudio";
 import { SharedAudio } from "./audio/SharedAudio";
 import { SceneAudioModulator } from "./audio/SceneAudioModulator";
 import { CaptureIndicator, useAudioAnalyser } from "@particle-academy/fancy-audio/react";
@@ -492,12 +493,12 @@ export default function App() {
         {fileName && <Button onClick={togglePlayback}>{playing ? "Pause" : "Play"}</Button>}
       </> : <>
         {kind === "stream" && <label>Audio stream URL <input type="url" value={streamUrl} onChange={event => setStreamUrl(event.target.value)} placeholder="https://…" /></label>}
-        {kind === "tab" && <p className="hint">Tab audio is available in supported desktop browsers. Select audio in the browser's sharing dialog.</p>}
+        {kind === "tab" && <p className="hint">{tabAudioHint(navigator.userAgent, typeof navigator.mediaDevices?.getDisplayMedia === "function")}</p>}
         {kind === "stream" && <p className="hint">The stream server must allow cross-origin access.</p>}
         <Button onClick={startLive}>Start {kind === "microphone" ? "microphone" : kind === "tab" ? "tab audio" : "stream"}</Button>
         {audio.state.status === "running" && <Button onClick={() => audio.input.stop()}>Stop audio</Button>}
       </>}
-      {audio.state.status !== "idle" && audio.state.status !== "running" && audio.state.status !== "stopped" && <p role="status" className="hint">{audio.state.status === "cors-blocked" ? "The stream server does not allow cross-origin access. Try a different stream." : audio.state.error?.message || `Audio: ${audio.state.status}. The synthetic pulse remains available.`}</p>}
+      {audio.state.status !== "idle" && audio.state.status !== "running" && audio.state.status !== "stopped" && <p role="status" className="hint">{audio.state.status === "cors-blocked" ? "The stream server does not allow cross-origin access. Try a different stream." : (kind === "tab" ? tabAudioError(audio.state.error?.code, audio.state.error?.message) : audio.state.error?.message) || `Audio: ${audio.state.status}. The synthetic pulse remains available.`}</p>}
       {message && <p role="alert" className="error">{message}</p>}
     </>} />
   </main>;
